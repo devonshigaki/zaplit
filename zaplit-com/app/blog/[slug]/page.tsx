@@ -2,7 +2,7 @@ import Link from "next/link"
 import { Terminal, ArrowLeft, ArrowRight, Clock } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { notFound } from "next/navigation"
-import { getAllZaplitPosts, posts } from "@/lib/blog-posts"
+import { getAllZaplitPosts, posts, sanitizeAgentMediaPath, sanitizeXyzUrl } from "@/lib/blog-posts"
 
 export const dynamic = "force-dynamic"
 
@@ -26,6 +26,9 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
   const all = await getAllZaplitPosts()
   const post = all.find((p) => p.slug === slug)
   if (!post) notFound()
+
+  const safeXyzUrl = sanitizeXyzUrl(post.upstreamXyzUrl)
+  const safeCoverUrl = sanitizeAgentMediaPath(post.coverImageUrl)
 
   const postIndex = all.indexOf(post)
   const prev = all[postIndex + 1] ?? null
@@ -96,12 +99,12 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
           <div className="border-t border-border mb-12" />
 
           {/* Content */}
-          {post.coverImageUrl && /^\/media\/[0-9a-f]{64}\.png$/.test(post.coverImageUrl) && (
-            <img src={post.coverImageUrl} alt={post.title} className="mb-8 w-full rounded-xl border border-border" />
+          {safeCoverUrl && (
+            <img src={safeCoverUrl} alt={post.title} className="mb-8 w-full rounded-xl border border-border" />
           )}
-          {post.upstreamXyzUrl && /^https:\/\/freshcredit\.xyz\//.test(post.upstreamXyzUrl) && (
+          {safeXyzUrl && (
             <p className="text-xs font-mono text-muted-foreground mb-6">
-              Lab Source: <a href={post.upstreamXyzUrl} target="_blank" rel="noopener noreferrer" className="underline">{post.upstreamXyzUrl}</a>
+              Lab Source: <a href={safeXyzUrl} target="_blank" rel="noopener noreferrer" className="underline">{safeXyzUrl}</a>
             </p>
           )}
           <div className="prose-zaplit">
