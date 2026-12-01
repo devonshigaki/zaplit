@@ -13,11 +13,13 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { createHash } from "crypto";
+import { createHash, createHmac } from "crypto";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { RATE_LIMITS, RETRY_CONFIG, API_TIMEOUTS, SECURITY, VALIDATION } from "@/lib/constants";
 import { logger, getLoggerWithContext } from "@/lib/logger";
 import { checkRateLimit } from "@/lib/redis/rate-limiter";
+
+const MAX_FORM_BODY_BYTES = 64 * 1024;
 
 // Note: In Next.js App Router, body size limits are configured in next.config.mjs
 // See: api.bodyParser.sizeLimit (in bytes, e.g., 1024 * 1024 for 1MB)
@@ -82,42 +84,24 @@ const schemaMap = {
  * @param email - Email address to hash
  * @returns Truncated SHA-256 hash (first 16 chars)
  */
+function resolveAuditHashSalt(): string {
+  const configured = process.env.IP_HASH_SALT?.trim() || process.env.FORMS_WEBHOOK_SECRET?.trim();
+  if (configured) return configured;
+  const dayBucket = new Date().toISOString().split("T")[0];
+  return `ephemeral-gdpr-salt-${dayBucket}`;
+}
+
 function hashEmail(email: string): string {
   if (!email) return "";
-  const salt = process.env.IP_HASH_SALT;
-  if (!salt) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("[SECURITY] IP_HASH_SALT is required in production for GDPR compliance");
-    }
-  }
-  const effectiveSalt = salt || "development-salt";
   return createHash(SECURITY.HASH_ALGORITHM)
-    .update(email.toLowerCase().trim() + effectiveSalt)
+    .update(email.toLowerCase().trim() + resolveAuditHashSalt())
     .digest("hex")
     .substring(0, 16);
 }
 
-/**
- * Hash IP address for privacy
- * 
- * @param ip - IP address to hash
- * @returns Truncated SHA-256 hash (first 16 chars)
- */
 function hashIP(ip: string): string {
-  const salt = process.env.IP_HASH_SALT;
-  if (!salt) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("[SECURITY] IP_HASH_SALT is required in production for GDPR compliance");
-    }
-    // Use daily rotation salt for development
-    const dailySalt = new Date().toISOString().split("T")[0];
-    return createHash(SECURITY.HASH_ALGORITHM)
-      .update(ip + dailySalt)
-      .digest("hex")
-      .substring(0, 16);
-  }
   return createHash(SECURITY.HASH_ALGORITHM)
-    .update(ip + salt)
+    .update(ip + resolveAuditHashSalt())
     .digest("hex")
     .substring(0, 16);
 }
@@ -170,70 +154,77 @@ async function withRetry<T>(fn: () => Promise<T>, operationName: string): Promis
  * @param metadata - Submission metadata (timestamps, source, etc.)
  * @returns Success status and optional error message
  */
-async function sendToN8N(
+async function forwardToSovereignAgent(
   formType: string,
-  data: unknown,
+  data: Record<string, unknown>,
   metadata: Record<string, unknown>
 ): Promise<{ success: boolean; error?: string }> {
-  const log = logger;
+  const agentFormUrl = process.env.SOVEREIGN_AGENT_FORM_URL?.trim();
+  const formsSecret = process.env.FORMS_WEBHOOK_SECRET?.trim();
+  if (agentFormUrl && formsSecret) {
+    const email = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
+    const senderName = typeof data.name === "string" ? data.name.trim() : undefined;
+    const organization = typeof data.company === "string" ? data.company.trim() : undefined;
+    const subjectLine = `${formType}${typeof data.subject === "string" && data.subject.trim() ? `: ${data.subject.trim()}` : ""}${senderName ? ` (${senderName})` : ""}`;
+    const bodyText = [
+      typeof data.message === "string" ? data.message.trim() : "",
+      typeof data.role === "string" ? `Role: ${data.role}` : "",
+      typeof data.teamSize === "string" ? `Team: ${data.teamSize}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n") || `${formType} signup`;
+    const ts = String(Math.floor(Date.now() / 1000));
+    const rawPayload = JSON.stringify({
+      channel: `zaplit_${formType}`,
+      sender: email,
+      sender_name: senderName,
+      organization,
+      subject: subjectLine,
+      body: bodyText,
+    });
+    const signature = createHmac("sha256", formsSecret)
+      .update(`${ts}:${rawPayload}`)
+      .digest("hex");
+    const ok = await withRetry(async () => {
+      const resp = await fetch(agentFormUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-sovereign-form-timestamp": ts,
+          "x-sovereign-form-signature": signature,
+        },
+        body: rawPayload,
+        signal: AbortSignal.timeout(API_TIMEOUTS.N8N_WEBHOOK_MS),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      return true;
+    }, "sovereign-agent form webhook");
+    if (ok) return { success: true };
+    return { success: false, error: "Sovereign agent webhook delivery failed" };
+  }
 
   const webhookUrl =
     (formType === "consultation" && process.env.N8N_WEBHOOK_CONSULTATION) ||
     (formType === "contact" && process.env.N8N_WEBHOOK_CONTACT) ||
     (formType === "newsletter" && process.env.N8N_WEBHOOK_NEWSLETTER) ||
     process.env.N8N_WEBHOOK_URL;
-
   if (!webhookUrl) {
-    const error = "No webhook URL configured";
-    log.error({ formType, error }, "N8N webhook URL not configured");
-    return { success: false, error };
+    logger.error({ formType }, "Neither SOVEREIGN_AGENT_FORM_URL nor N8N_WEBHOOK_URL configured");
+    return { success: false, error: "No webhook URL configured" };
   }
-
-  const dataFields = data && typeof data === "object" ? Object.keys(data) : [];
-  log.debug({ formType, dataFields }, "Sending form to n8n webhook");
-
   const result = await withRetry(async () => {
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-
-    if (process.env.N8N_WEBHOOK_SECRET) {
-      headers["X-Webhook-Secret"] = process.env.N8N_WEBHOOK_SECRET;
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUTS.N8N_WEBHOOK_MS);
-
-    try {
-      const response = await fetch(webhookUrl, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          formType,
-          data,
-          metadata,
-        }),
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-
-      return true;
-    } finally {
-      clearTimeout(timeoutId);
-    }
-  }, "n8n webhook");
-
-  if (!result) {
-    const error = "Failed to send to n8n after retries";
-    log.error({ formType, metadata }, error);
-    return { success: false, error };
-  }
-
-  log.info({ formType }, "Successfully sent to n8n webhook");
-  return { success: true };
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (process.env.N8N_WEBHOOK_SECRET) headers["X-Webhook-Secret"] = process.env.N8N_WEBHOOK_SECRET;
+    const response = await fetch(webhookUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ formType, data, metadata }),
+      signal: AbortSignal.timeout(API_TIMEOUTS.N8N_WEBHOOK_MS),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return true;
+  }, "fallback webhook");
+  return result ? { success: true } : { success: false, error: "Webhook delivery failed" };
 }
 
 /**
@@ -290,7 +281,15 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const body = await request.json();
+    const contentLen = Number(request.headers.get("content-length") || "0");
+    if (Number.isFinite(contentLen) && contentLen > MAX_FORM_BODY_BYTES) {
+      return createErrorResponse("Payload too large", 413, "PAYLOAD_TOO_LARGE");
+    }
+    const rawText = await request.text();
+    if (rawText.length > MAX_FORM_BODY_BYTES) {
+      return createErrorResponse("Payload too large", 413, "PAYLOAD_TOO_LARGE");
+    }
+    const body = JSON.parse(rawText);
     const { formType, data } = body;
 
     // Validate form type
@@ -380,32 +379,21 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
       userAgent: request.headers.get("user-agent"),
     };
 
-    const n8nResult = await sendToN8N(formTypeResult.data, sanitizedData, metadata);
+    const n8nResult = await forwardToSovereignAgent(
+      formTypeResult.data,
+      sanitizedData as Record<string, unknown>,
+      metadata
+    );
 
     if (!n8nResult.success) {
-      logger.info({
-        action: "N8N_WEBHOOK_FAILED",
-        formType: formTypeResult.data,
-        emailHash: hashEmail(validatedData.email),
-        ipHash,
-        success: false,
-        error: n8nResult.error,
-        details: { submissionId },
-      });
-
-      log.error({
-        submissionId,
-        formType: formTypeResult.data,
-        error: n8nResult.error,
-      }, "N8N webhook failed");
-    } else {
-      log.info({ submissionId, formType: formTypeResult.data }, "N8N webhook sent successfully");
+      logger.error({ submissionId, formType: formTypeResult.data, error: n8nResult.error }, "Form webhook delivery failed");
+      return createErrorResponse("Unable to deliver form submission", 502, "DELIVERY_FAILED");
     }
 
     return createSuccessResponse({
       message: "Form submitted successfully",
       id: submissionId,
-      n8nStatus: n8nResult.success ? "delivered" : "queued",
+      status: "delivered",
     });
 
   } catch (error) {

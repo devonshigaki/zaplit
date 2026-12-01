@@ -1,3 +1,5 @@
+import { cache } from "react";
+
 export type ZaplitPost = {
   slug: string;
   title: string;
@@ -9,6 +11,15 @@ export type ZaplitPost = {
   coverImageUrl?: string;
   upstreamXyzUrl?: string;
 };
+
+const MAX_AGENT_FEED_BYTES = 2 * 1024 * 1024;
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,127}$/;
+
+export function sanitizeAgentSlug(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return SLUG_RE.test(trimmed) ? trimmed : undefined;
+}
 
 export function sanitizeXyzUrl(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
@@ -56,36 +67,44 @@ function blocksJsonToMarkdown(raw: unknown): string {
     .join("\n\n");
 }
 
-export async function getAllZaplitPosts(): Promise<ZaplitPost[]> {
+export const getAllZaplitPosts = cache(async (): Promise<ZaplitPost[]> => {
   const base = process.env.SOVEREIGN_AGENT_FEED_URL?.trim();
   if (!base) return posts;
   try {
     const res = await fetch(`${base.replace(/\/$/, "")}/public/v1/posts/zaplit-inc`, {
-      cache: "no-store",
+      next: { revalidate: 60 },
       signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) return posts;
-    const data = await res.json();
+    const cl = Number(res.headers.get("content-length") || "0");
+    if (Number.isFinite(cl) && cl > MAX_AGENT_FEED_BYTES) return posts;
+    const rawText = await res.text();
+    if (rawText.length > MAX_AGENT_FEED_BYTES) return posts;
+    const data = JSON.parse(rawText);
     const list = Array.isArray(data?.posts) ? data.posts : [];
     const live: ZaplitPost[] = list
-      .filter((p: any) => typeof p?.slug === "string" && p.slug.length > 0)
-      .map((p: any) => ({
-        slug: String(p.slug),
-        title: String(p.title || ""),
-        excerpt: String(p.excerpt || ""),
-        date: String(p.published_at || "").slice(0, 10) || "Recent",
-        category: "Research & Agents",
-        readTime: "4 min read",
-        content: blocksJsonToMarkdown(p.blocks_json),
-        coverImageUrl: sanitizeAgentMediaPath(p.cover_image_url),
-        upstreamXyzUrl: sanitizeXyzUrl(p.upstream_xyz_url),
-      }));
+      .map((p: any) => {
+        const slug = sanitizeAgentSlug(p?.slug);
+        if (!slug) return null;
+        return {
+          slug,
+          title: String(p.title || ""),
+          excerpt: String(p.excerpt || ""),
+          date: String(p.published_at || "").slice(0, 10) || "Recent",
+          category: "Research & Agents",
+          readTime: "4 min read",
+          content: blocksJsonToMarkdown(p.blocks_json),
+          coverImageUrl: sanitizeAgentMediaPath(p.cover_image_url),
+          upstreamXyzUrl: sanitizeXyzUrl(p.upstream_xyz_url),
+        };
+      })
+      .filter((p: ZaplitPost | null): p is ZaplitPost => p !== null);
     const seen = new Set(live.map((p) => p.slug));
     return [...live, ...posts.filter((p) => !seen.has(p.slug))];
   } catch {
     return posts;
   }
-}
+});
 
 export const posts = [
   {

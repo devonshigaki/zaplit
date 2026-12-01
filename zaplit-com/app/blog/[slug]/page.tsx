@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { notFound } from "next/navigation"
 import { getAllZaplitPosts, posts, sanitizeAgentMediaPath, sanitizeXyzUrl } from "@/lib/blog-posts"
 
-export const dynamic = "force-dynamic"
+export const revalidate = 60
 
 export async function generateStaticParams() {
   return posts.map((post) => ({ slug: post.slug }))
