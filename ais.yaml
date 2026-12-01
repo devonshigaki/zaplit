@@ -1,0 +1,20 @@
+version: 1.0.0
+profile: "typescript"
+pallets:
+  - "core"
+languages: ["typescript", "javascript"]
+root_allow_dirs:
+  - "zaplit-com"
+  - "zaplit-org"
+  - "packages"
+  - "scripts-ts"
+  - "workflows"
+  - "runbooks"
+  - "monitoring"
+  - "security-implementation"
+  - "gcp-deployment"
+  - "examples"
+exclude:
+  - "node_modules/**"
+  - "**/.next/**"
+  - "dist/**"
