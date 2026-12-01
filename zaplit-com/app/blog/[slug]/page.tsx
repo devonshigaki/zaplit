@@ -2,7 +2,9 @@ import Link from "next/link"
 import { Terminal, ArrowLeft, ArrowRight, Clock } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { notFound } from "next/navigation"
-import { posts } from "@/lib/blog-posts"
+import { getAllZaplitPosts, posts } from "@/lib/blog-posts"
+
+export const dynamic = "force-dynamic"
 
 export async function generateStaticParams() {
   return posts.map((post) => ({ slug: post.slug }))
@@ -10,7 +12,8 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
-  const post = posts.find((p) => p.slug === slug)
+  const all = await getAllZaplitPosts()
+  const post = all.find((p) => p.slug === slug)
   if (!post) return {}
   return {
     title: `${post.title} — Zaplit Blog`,
@@ -20,12 +23,13 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function BlogPostPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
-  const post = posts.find((p) => p.slug === slug)
+  const all = await getAllZaplitPosts()
+  const post = all.find((p) => p.slug === slug)
   if (!post) notFound()
 
-  const postIndex = posts.indexOf(post)
-  const prev = posts[postIndex + 1] ?? null
-  const next = posts[postIndex - 1] ?? null
+  const postIndex = all.indexOf(post)
+  const prev = all[postIndex + 1] ?? null
+  const next = all[postIndex - 1] ?? null
 
   // Parse markdown-ish content into sections
   const sections = post.content.split("\n\n").map((block, i) => {
@@ -92,6 +96,14 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
           <div className="border-t border-border mb-12" />
 
           {/* Content */}
+          {post.coverImageUrl && /^\/media\/[0-9a-f]{64}\.png$/.test(post.coverImageUrl) && (
+            <img src={post.coverImageUrl} alt={post.title} className="mb-8 w-full rounded-xl border border-border" />
+          )}
+          {post.upstreamXyzUrl && /^https:\/\/freshcredit\.xyz\//.test(post.upstreamXyzUrl) && (
+            <p className="text-xs font-mono text-muted-foreground mb-6">
+              Lab Source: <a href={post.upstreamXyzUrl} target="_blank" rel="noopener noreferrer" className="underline">{post.upstreamXyzUrl}</a>
+            </p>
+          )}
           <div className="prose-zaplit">
             {sections}
           </div>

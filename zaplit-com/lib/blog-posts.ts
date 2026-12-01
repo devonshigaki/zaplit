@@ -1,3 +1,92 @@
+export type ZaplitPost = {
+  slug: string;
+  title: string;
+  excerpt: string;
+  date: string;
+  category: string;
+  readTime: string;
+  content: string;
+  coverImageUrl?: string;
+  upstreamXyzUrl?: string;
+};
+
+export function sanitizeXyzUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return /^https:\/\/freshcredit\.xyz\//.test(trimmed) ? trimmed : undefined;
+}
+
+export function sanitizeAgentMediaPath(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return /^\/media\/[0-9a-f]{64}\.png$/.test(trimmed) ? trimmed : undefined;
+}
+
+function blocksJsonToMarkdown(raw: unknown): string {
+  let parsed: unknown = [];
+  try {
+    parsed = JSON.parse(typeof raw === "string" ? raw : "[]");
+  } catch {
+    parsed = [];
+  }
+  if (!Array.isArray(parsed)) return "";
+  return parsed
+    .map((b: any) => {
+      if (b?.type === "list" && Array.isArray(b?.children)) {
+        return b.children
+          .map((item: any) => {
+            const itemTxt = Array.isArray(item?.children)
+              ? item.children.map((c: any) => String(c?.text || "")).join("")
+              : String(item?.text || "");
+            return itemTxt ? `- ${itemTxt}` : "";
+          })
+          .filter((line: string) => line.length > 0)
+          .join("\n");
+      }
+      const text = Array.isArray(b?.children)
+        ? b.children.map((c: any) => String(c?.text || "")).join("")
+        : String(b?.text || "");
+      if (b?.type === "heading") {
+        const lvl = Number(b?.level) === 3 ? "###" : "##";
+        return `${lvl} ${text}`;
+      }
+      return text;
+    })
+    .filter((s: string) => s.trim().length > 0)
+    .join("\n\n");
+}
+
+export async function getAllZaplitPosts(): Promise<ZaplitPost[]> {
+  const base = process.env.SOVEREIGN_AGENT_FEED_URL?.trim();
+  if (!base) return posts;
+  try {
+    const res = await fetch(`${base.replace(/\/$/, "")}/public/v1/posts/zaplit-inc`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return posts;
+    const data = await res.json();
+    const list = Array.isArray(data?.posts) ? data.posts : [];
+    const live: ZaplitPost[] = list
+      .filter((p: any) => typeof p?.slug === "string" && p.slug.length > 0)
+      .map((p: any) => ({
+        slug: String(p.slug),
+        title: String(p.title || ""),
+        excerpt: String(p.excerpt || ""),
+        date: String(p.published_at || "").slice(0, 10) || "Recent",
+        category: "Research & Agents",
+        readTime: "4 min read",
+        content: blocksJsonToMarkdown(p.blocks_json),
+        coverImageUrl: sanitizeAgentMediaPath(p.cover_image_url),
+        upstreamXyzUrl: sanitizeXyzUrl(p.upstream_xyz_url),
+      }));
+    const seen = new Set(live.map((p) => p.slug));
+    return [...live, ...posts.filter((p) => !seen.has(p.slug))];
+  } catch {
+    return posts;
+  }
+}
+
 export const posts = [
   {
     slug: "introducing-zaplit",

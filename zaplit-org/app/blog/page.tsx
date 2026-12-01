@@ -1,9 +1,12 @@
 import Link from "next/link"
 import { Terminal, ArrowLeft, ArrowRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { posts } from "@/lib/blog-posts"
+import { getAllZaplitPosts } from "@/lib/blog-posts"
 
-export default function BlogPage() {
+export const dynamic = "force-dynamic"
+
+export default async function BlogPage() {
+  const posts = await getAllZaplitPosts()
   return (
     <div className="min-h-screen bg-background">
       {/* Navigation */}
