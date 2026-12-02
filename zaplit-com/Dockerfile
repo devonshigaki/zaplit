@@ -1,68 +1,56 @@
-# Multi-stage build for production
-FROM node:20-alpine AS base
+# Multi-stage monorepo build for production
+FROM node:22-alpine AS base
 
-# Install dependencies only when needed
-FROM base AS deps
-# Check https://github.com/nodejs/docker-node/tree/b4117f9333da4138b03a546ec926ef50a31506c3#nodealpine to understand why libc6-compat might be needed.
+FROM base AS builder
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
-# Install pnpm
-RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
+RUN corepack enable && corepack prepare pnpm@10.32.1 --activate
 
-# Install dependencies based on the preferred package manager
-COPY package.json pnpm-lock.yaml* ./
-RUN pnpm i --frozen-lockfile
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY zaplit-com/package.json ./zaplit-com/
+COPY zaplit-org/package.json ./zaplit-org/
+COPY scripts-ts/package.json ./scripts-ts/
+COPY packages ./packages
 
-# Rebuild the source code only when needed
-FROM base AS builder
-WORKDIR /app
+RUN pnpm install --frozen-lockfile --config.strict-dep-builds=false
 
-# Install pnpm
-RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
+COPY zaplit-com ./zaplit-com
 
-COPY --from=deps /app/node_modules ./node_modules
-COPY . .
-
-# Next.js collects completely anonymous telemetry data about general usage.
-# Learn more here: https://nextjs.org/telemetry
-# Uncomment the following line in case you want to disable telemetry during the build.
 ENV NEXT_TELEMETRY_DISABLED=1
+RUN pnpm --filter zaplit-com build
 
-RUN pnpm build
+RUN mkdir -p /app/deploy/zaplit-com/.next && \
+    if [ -f /app/zaplit-com/.next/standalone/zaplit-com/server.js ]; then \
+      cp -a /app/zaplit-com/.next/standalone/. /app/deploy/; \
+    else \
+      cp -a /app/zaplit-com/.next/standalone/. /app/deploy/zaplit-com/; \
+    fi && \
+    cp -a /app/zaplit-com/.next/static /app/deploy/zaplit-com/.next/static && \
+    cp -a /app/zaplit-com/public /app/deploy/zaplit-com/public 2>/dev/null || true
 
-# Production image, copy all the files and run next
 FROM base AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
-# Uncomment the following line in case you want to disable telemetry during runtime.
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=8080
+ENV HOSTNAME="0.0.0.0"
 
-RUN addgroup --system --gid 1001 nodejs
-RUN adduser --system --uid 1001 nextjs
+RUN addgroup --system --gid 1001 nodejs && \
+    adduser --system --uid 1001 nextjs
 
-COPY --from=builder /app/public ./public
+COPY --from=builder --chown=nextjs:nodejs /app/deploy/ ./
 
-# Set the correct permission for prerender cache
-RUN mkdir .next
-RUN chown nextjs:nodejs .next
-
-# Automatically leverage output traces to reduce image size
-# https://nextjs.org/docs/advanced-features/output-file-tracing
-COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+WORKDIR /app/zaplit-com
+RUN mkdir -p .next/cache && chown -R nextjs:nodejs .next
 
 USER nextjs
 
 EXPOSE 8080
 
-ENV PORT=8080
-# set hostname to localhost
-ENV HOSTNAME="0.0.0.0"
-
-# Health check to ensure container is ready
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD node -e "require('http').get('http://localhost:' + (process.env.PORT || 8080) + '/api/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})" || exit 1
 
 CMD ["node", "server.js"]
+
