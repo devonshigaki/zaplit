@@ -8,6 +8,7 @@
  * @access public
  */
 
+import { randomUUID } from 'crypto';
 import { getRedisClient } from './client';
 import { RATE_LIMITS } from '@/lib/constants';
 import { logger } from '@/lib/logger';
@@ -29,6 +30,7 @@ export interface RateLimitResult {
 /**
  * In-memory fallback store for when Redis is unavailable
  */
+const MAX_MEMORY_ENTRIES = 10_000;
 const memoryStore = new Map<string, { count: number; resetTime: number }>();
 
 /**
@@ -36,7 +38,7 @@ const memoryStore = new Map<string, { count: number; resetTime: number }>();
  */
 function getRateLimitKey(ip: string): string {
   const prefix = process.env.REDIS_KEY_PREFIX || 'zaplit:dev';
-  const service = process.env.SERVICE_NAME || 'zaplit-com';
+  const service = process.env.SERVICE_NAME || 'zaplit-org';
   return `${prefix}:ratelimit:${service}:ip:${ip}`;
 }
 
@@ -48,6 +50,16 @@ async function checkMemoryLimit(ip: string): Promise<RateLimitResult> {
   const now = Date.now();
   const windowMs = RATE_LIMITS.WINDOW_MS;
   const maxRequests = RATE_LIMITS.MAX_REQUESTS_PER_WINDOW;
+
+  if (memoryStore.size >= MAX_MEMORY_ENTRIES) {
+    for (const [k, v] of memoryStore.entries()) {
+      if (now >= v.resetTime) memoryStore.delete(k);
+    }
+    if (memoryStore.size >= MAX_MEMORY_ENTRIES) {
+      const oldest = memoryStore.keys().next().value;
+      if (oldest) memoryStore.delete(oldest);
+    }
+  }
 
   const clientData = memoryStore.get(key);
 
@@ -92,6 +104,7 @@ const slidingWindowScript = `
   local windowStart = tonumber(ARGV[2])
   local maxRequests = tonumber(ARGV[3])
   local windowMs = tonumber(ARGV[4])
+  local nonce = ARGV[5]
   
   -- Remove old entries outside the window
   redis.call('ZREMRANGEBYSCORE', key, 0, windowStart)
@@ -105,8 +118,8 @@ const slidingWindowScript = `
     return {0, oldest[2], count}
   end
   
-  -- Add new entry with unique member (timestamp + counter)
-  local member = now .. ':' .. redis.call('INCR', key .. ':seq')
+  -- Add new entry strictly inside KEYS[1] (no undeclared ':seq' key)
+  local member = now .. ':' .. nonce
   redis.call('ZADD', key, now, member)
   
   -- Set expiration on the key (window duration)
@@ -130,6 +143,7 @@ async function checkRedisLimit(ip: string): Promise<RateLimitResult> {
   const windowMs = RATE_LIMITS.WINDOW_MS;
   const maxRequests = RATE_LIMITS.MAX_REQUESTS_PER_WINDOW;
   const windowStart = now - windowMs;
+  const nonce = randomUUID();
 
   try {
     // Execute Lua script atomically
@@ -140,7 +154,8 @@ async function checkRedisLimit(ip: string): Promise<RateLimitResult> {
       now,
       windowStart,
       maxRequests,
-      windowMs
+      windowMs,
+      nonce
     ) as [number, number, number];
 
     const [allowed, resetTime, currentCount] = result;

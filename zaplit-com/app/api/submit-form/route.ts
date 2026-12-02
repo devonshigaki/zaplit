@@ -13,13 +13,44 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { createHash, createHmac } from "crypto";
+import { createHmac, randomBytes } from "crypto";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { RATE_LIMITS, RETRY_CONFIG, API_TIMEOUTS, SECURITY, VALIDATION } from "@/lib/constants";
 import { logger, getLoggerWithContext } from "@/lib/logger";
 import { checkRateLimit } from "@/lib/redis/rate-limiter";
 
 const MAX_FORM_BODY_BYTES = 64 * 1024;
+const EPHEMERAL_BOOT_AUDIT_KEY = randomBytes(32).toString("hex");
+
+async function readBoundedUtf8(request: NextRequest, limitBytes: number): Promise<string | null> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > limitBytes) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder().decode(out);
+}
 
 // Note: In Next.js App Router, body size limits are configured in next.config.mjs
 // See: api.bodyParser.sizeLimit (in bytes, e.g., 1024 * 1024 for 1MB)
@@ -86,22 +117,20 @@ const schemaMap = {
  */
 function resolveAuditHashSalt(): string {
   const configured = process.env.IP_HASH_SALT?.trim() || process.env.FORMS_WEBHOOK_SECRET?.trim();
-  if (configured) return configured;
-  const dayBucket = new Date().toISOString().split("T")[0];
-  return `ephemeral-gdpr-salt-${dayBucket}`;
+  return configured || EPHEMERAL_BOOT_AUDIT_KEY;
 }
 
 function hashEmail(email: string): string {
   if (!email) return "";
-  return createHash(SECURITY.HASH_ALGORITHM)
-    .update(email.toLowerCase().trim() + resolveAuditHashSalt())
+  return createHmac(SECURITY.HASH_ALGORITHM, resolveAuditHashSalt())
+    .update(`email:${email.toLowerCase().trim()}`)
     .digest("hex")
     .substring(0, 16);
 }
 
 function hashIP(ip: string): string {
-  return createHash(SECURITY.HASH_ALGORITHM)
-    .update(ip + resolveAuditHashSalt())
+  return createHmac(SECURITY.HASH_ALGORITHM, resolveAuditHashSalt())
+    .update(`ip:${ip}`)
     .digest("hex")
     .substring(0, 16);
 }
@@ -285,8 +314,8 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
     if (Number.isFinite(contentLen) && contentLen > MAX_FORM_BODY_BYTES) {
       return createErrorResponse("Payload too large", 413, "PAYLOAD_TOO_LARGE");
     }
-    const rawText = await request.text();
-    if (rawText.length > MAX_FORM_BODY_BYTES) {
+    const rawText = await readBoundedUtf8(request, MAX_FORM_BODY_BYTES);
+    if (rawText === null) {
       return createErrorResponse("Payload too large", 413, "PAYLOAD_TOO_LARGE");
     }
     const body = JSON.parse(rawText);
