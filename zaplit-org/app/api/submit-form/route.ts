@@ -135,9 +135,59 @@ function hashIP(ip: string): string {
     .substring(0, 16);
 }
 
+class NonRetryableHttpError extends Error {
+  constructor(status: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+function isTrustedProxyIp(ip: string): boolean {
+  const low = ip.toLowerCase().replace(/^::ffff:/, "");
+  if (low === "127.0.0.1" || low === "::1" || low.startsWith("10.")) return true;
+  if (low.startsWith("192.168.")) return true;
+  if (low.startsWith("172.")) {
+    const second = Number(low.split(".")[1]);
+    if (Number.isInteger(second) && second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+function extractClientIp(request: NextRequest): string {
+  const xff = request.headers.get("x-forwarded-for");
+  if (xff) {
+    const hops = xff
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && s.length <= 64);
+    for (let i = hops.length - 1; i >= 0; i -= 1) {
+      if (!isTrustedProxyIp(hops[i])) return hops[i];
+    }
+    if (hops.length > 0) return hops[hops.length - 1];
+  }
+  return request.headers.get("x-real-ip")?.trim() || "unknown";
+}
+
+function isAllowedRelayUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "https:") return true;
+    if (parsed.protocol === "http:") {
+      const host = parsed.hostname.toLowerCase();
+      return (
+        host === "sovereign-agent.sovereign-system.svc.cluster.local" ||
+        host === "sovereign-agent.sovereign-system.svc.cluster.local."
+      );
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Retry wrapper with exponential backoff
- * 
+ * Retry wrapper with exponential backoff (skips deterministic 4xx client errors).
+ *
  * @param fn - Async function to retry
  * @param operationName - Name of operation for logging
  * @returns Result of fn, or null if all retries failed
@@ -150,6 +200,10 @@ async function withRetry<T>(fn: () => Promise<T>, operationName: string): Promis
     try {
       return await fn();
     } catch (error) {
+      if (error instanceof NonRetryableHttpError) {
+        log.error({ operation: operationName, error: error.message }, `${operationName} failed with non-retryable status`);
+        return null;
+      }
       lastError = error instanceof Error ? error : new Error(String(error));
       if (attempt < RETRY_CONFIG.MAX_ATTEMPTS) {
         const delay = RETRY_CONFIG.BASE_DELAY_MS * Math.pow(RETRY_CONFIG.BACKOFF_MULTIPLIER, attempt - 1);
@@ -191,6 +245,10 @@ async function forwardToSovereignAgent(
   const agentFormUrl = process.env.SOVEREIGN_AGENT_FORM_URL?.trim();
   const formsSecret = process.env.FORMS_WEBHOOK_SECRET?.trim();
   if (agentFormUrl && formsSecret) {
+    if (!isAllowedRelayUrl(agentFormUrl)) {
+      logger.error({ formType }, "Rejected untrusted SOVEREIGN_AGENT_FORM_URL");
+      return { success: false, error: "Invalid webhook URL configured" };
+    }
     const email = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
     const senderName = typeof data.name === "string" ? data.name.trim() : undefined;
     const organization = typeof data.company === "string" ? data.company.trim() : undefined;
@@ -223,9 +281,15 @@ async function forwardToSovereignAgent(
           "x-sovereign-form-signature": signature,
         },
         body: rawPayload,
+        redirect: "error",
         signal: AbortSignal.timeout(API_TIMEOUTS.N8N_WEBHOOK_MS),
       });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      if (!resp.ok) {
+        if (resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429) {
+          throw new NonRetryableHttpError(resp.status);
+        }
+        throw new Error(`HTTP ${resp.status}`);
+      }
       return true;
     }, "sovereign-agent form webhook");
     if (ok) return { success: true };
@@ -237,9 +301,9 @@ async function forwardToSovereignAgent(
     (formType === "contact" && process.env.N8N_WEBHOOK_CONTACT) ||
     (formType === "newsletter" && process.env.N8N_WEBHOOK_NEWSLETTER) ||
     process.env.N8N_WEBHOOK_URL;
-  if (!webhookUrl) {
-    logger.error({ formType }, "Neither SOVEREIGN_AGENT_FORM_URL nor N8N_WEBHOOK_URL configured");
-    return { success: false, error: "No webhook URL configured" };
+  if (!webhookUrl || !isAllowedRelayUrl(webhookUrl)) {
+    logger.error({ formType }, "Neither valid SOVEREIGN_AGENT_FORM_URL nor N8N_WEBHOOK_URL configured");
+    return { success: false, error: "No valid webhook URL configured" };
   }
   const result = await withRetry(async () => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -248,9 +312,15 @@ async function forwardToSovereignAgent(
       method: "POST",
       headers,
       body: JSON.stringify({ formType, data, metadata }),
+      redirect: "error",
       signal: AbortSignal.timeout(API_TIMEOUTS.N8N_WEBHOOK_MS),
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+        throw new NonRetryableHttpError(response.status);
+      }
+      throw new Error(`HTTP ${response.status}`);
+    }
     return true;
   }, "fallback webhook");
   return result ? { success: true } : { success: false, error: "Webhook delivery failed" };
@@ -268,11 +338,7 @@ async function forwardToSovereignAgent(
 async function handlePost(request: NextRequest): Promise<NextResponse> {
   const log = getLoggerWithContext(request);
   
-  // Get IP from headers (Cloud Run/Cloudflare)
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  const ip = forwardedFor
-    ? forwardedFor.split(",").pop()?.trim() || "unknown"
-    : request.headers.get("x-real-ip") || "unknown";
+  const ip = extractClientIp(request);
   const ipHash = hashIP(ip);
   const submissionId = crypto.randomUUID();
 

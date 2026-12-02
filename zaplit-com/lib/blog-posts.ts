@@ -67,19 +67,53 @@ function blocksJsonToMarkdown(raw: unknown): string {
     .join("\n\n");
 }
 
+async function readBoundedResponseText(res: Response, maxBytes: number): Promise<string | null> {
+  const cl = Number(res.headers.get("content-length") || "0");
+  if (Number.isFinite(cl) && cl > maxBytes) return null;
+  if (!res.body) {
+    const txt = await res.text();
+    return Buffer.byteLength(txt, "utf8") <= maxBytes ? txt : null;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder("utf-8").decode(merged);
+}
+
 export const getAllZaplitPosts = cache(async (): Promise<ZaplitPost[]> => {
   const base = process.env.SOVEREIGN_AGENT_FEED_URL?.trim();
   if (!base) return posts;
   try {
     const res = await fetch(`${base.replace(/\/$/, "")}/public/v1/posts/zaplit-inc`, {
       next: { revalidate: 60 },
+      redirect: "error",
       signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) return posts;
-    const cl = Number(res.headers.get("content-length") || "0");
-    if (Number.isFinite(cl) && cl > MAX_AGENT_FEED_BYTES) return posts;
-    const rawText = await res.text();
-    if (rawText.length > MAX_AGENT_FEED_BYTES) return posts;
+    const rawText = await readBoundedResponseText(res, MAX_AGENT_FEED_BYTES);
+    if (rawText === null) return posts;
     const data = JSON.parse(rawText);
     const list = Array.isArray(data?.posts) ? data.posts : [];
     const live: ZaplitPost[] = list
