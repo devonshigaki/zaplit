@@ -14,22 +14,20 @@
  */
 
 import { Pool } from 'pg';
-import { Logger } from '../lib/logger';
-import { DlqManager } from '../dr/dlq-api';
-import * as RetryProcessor from '../dr/retry-processor';
+import { Logger } from '../lib/logger.js';
+import { DlqManager } from '../dr/dlq-api.js';
+import * as RetryProcessor from '../dr/retry-processor.js';
 import {
   DlqStatus,
   FailureCategory,
-  DlqEntry,
   RetryHistoryEntry
-} from '../dlq/types';
+} from '../dlq/types.js';
 
 // ============================================================================
 // Test Configuration
 // ============================================================================
 
 const TEST_DATABASE_URL = process.env.TEST_DLQ_DATABASE_URL || process.env.DLQ_DATABASE_URL;
-const TEST_TIMEOUT = 30000; // 30 seconds
 
 if (!TEST_DATABASE_URL) {
   console.error('ERROR: TEST_DLQ_DATABASE_URL or DLQ_DATABASE_URL environment variable required');

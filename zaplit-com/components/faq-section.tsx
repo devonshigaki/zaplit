@@ -26,7 +26,7 @@ const faqs = [
   },
   {
     question: "Do I own the infrastructure?",
-    answer: "Yes, 100%. Everything is built on n8n, an open-source workflow automation platform. Your agents, workflows, and integrations run on infrastructure you control. No proprietary lock-in, no data leaving your systems, no dependency on our continued existence.",
+    answer: "Yes, 100%. Everything runs on open-source Sovereign infrastructure you control—no proprietary lock-in, no data leaving your systems, and no dependency on our continued existence.",
   },
   {
     question: "What compliance standards do you support?",

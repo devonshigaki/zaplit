@@ -8,7 +8,8 @@
  * @see https://martinfowler.com/bliki/CircuitBreaker.html
  */
 
-import { CircuitBreakerRedisClient, RedisClient } from './redis.js';
+import { randomUUID } from 'node:crypto';
+import { CircuitBreakerRedisClient, RedisClient, RedisResult } from './redis.js';
 import { Logger } from './logger.js';
 
 /**
@@ -163,7 +164,8 @@ export class CircuitBreaker {
   private redis: CircuitBreakerRedisClient;
   private logger: Logger;
   private keys: CircuitKeys;
-  // Note: Redis script caching can be implemented here for optimization
+  private failureScriptSha: string | null = null;
+  private gateScriptSha: string | null = null;
   private initialized = false;
 
   /**
@@ -221,9 +223,10 @@ export class CircuitBreaker {
       return;
     }
 
-    // Load Lua script for atomic operations (optional optimization)
-    await this.redis.scriptLoad(ATOMIC_FAILURE_SCRIPT);
-    
+    // Load Lua scripts for atomic failure counting and OPEN -> HALF_OPEN gate transitions
+    this.failureScriptSha = await this.redis.scriptLoad(ATOMIC_FAILURE_SCRIPT);
+    this.gateScriptSha = await this.redis.scriptLoad(ATOMIC_CHECK_GATE_SCRIPT);
+
     // Verify connection
     const healthy = await this.redis.healthCheck();
     if (!healthy) {
@@ -232,6 +235,30 @@ export class CircuitBreaker {
 
     this.initialized = true;
     this.log('info', `Circuit breaker '${this.config.name}' initialized`);
+  }
+
+  private async evalCachedScript(
+    script: string,
+    shaKey: 'failureScriptSha' | 'gateScriptSha',
+    numKeys: number,
+    ...args: (string | number)[]
+  ): Promise<RedisResult> {
+    let sha = this[shaKey];
+    if (!sha) {
+      sha = await this.redis.scriptLoad(script);
+      this[shaKey] = sha;
+    }
+    try {
+      return await this.redis.evalsha(sha, numKeys, ...args);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.toUpperCase().includes('NOSCRIPT')) {
+        const reloaded = await this.redis.scriptLoad(script);
+        this[shaKey] = reloaded;
+        return await this.redis.evalsha(reloaded, numKeys, ...args);
+      }
+      throw error;
+    }
   }
 
   /**
@@ -319,64 +346,54 @@ export class CircuitBreaker {
   async check(): Promise<CircuitCheckResult> {
     await this.ensureInitialized();
 
-    const state = await this.getStateSnapshot();
     const now = Date.now();
-
-    switch (state.state) {
-      case CircuitBreakerState.CLOSED:
-        return {
-          allowed: true,
-          state: CircuitBreakerState.CLOSED,
-        };
-
-      case CircuitBreakerState.OPEN:
-        const elapsed = now - (state.lastFailure || 0);
-        
-        if (elapsed >= this.config.recoveryTimeout) {
-          // Transition to half-open
-          await this.transitionToHalfOpen();
-          return {
-            allowed: true,
-            state: CircuitBreakerState.HALF_OPEN,
-            probe: true,
-          };
+    const ttl = this.getKeyTtl();
+    const res = await this.evalCachedScript(
+      ATOMIC_CHECK_GATE_SCRIPT,
+      'gateScriptSha',
+      4,
+      this.keys.state,
+      this.keys.lastFailure,
+      this.keys.halfOpenCount,
+      this.keys.successCount,
+      now,
+      this.config.recoveryTimeout,
+      this.config.halfOpenMaxCalls,
+      ttl,
+    );
+    if (Array.isArray(res) && res.length >= 2) {
+      const action = String(res[0]);
+      const stateStr = String(res[1]) as CircuitBreakerState;
+      const numVal = Number(res[2] ?? 0);
+      if (action === 'ALLOW') {
+        return { allowed: true, state: CircuitBreakerState.CLOSED };
+      }
+      if (action === 'ALLOW_PROBE') {
+        if (numVal === 1) {
+          this.logTransition(CircuitBreakerState.HALF_OPEN);
         }
-
+        return { allowed: true, state: CircuitBreakerState.HALF_OPEN, probe: true };
+      }
+      if (action === 'DENY_OPEN') {
         return {
           allowed: false,
           state: CircuitBreakerState.OPEN,
-          retryAfter: this.config.recoveryTimeout - elapsed,
+          retryAfter: Math.max(0, numVal),
           reason: 'Circuit breaker is OPEN - failing fast',
         };
-
-      case CircuitBreakerState.HALF_OPEN:
-        if (state.halfOpenCount >= this.config.halfOpenMaxCalls) {
-          return {
-            allowed: false,
-            state: CircuitBreakerState.HALF_OPEN,
-            reason: 'Test limit reached in HALF_OPEN state',
-          };
-        }
-
-        // Increment test call counter
-        await this.redis.incr(this.keys.halfOpenCount);
-        await this.redis.expire(this.keys.halfOpenCount, this.getKeyTtl());
-
+      }
+      if (action === 'DENY_HALF') {
         return {
-          allowed: true,
+          allowed: false,
           state: CircuitBreakerState.HALF_OPEN,
-          probe: true,
+          reason: 'Test limit reached in HALF_OPEN state',
         };
-
-      default:
-        // Unknown state - reset to closed
-        this.log('warn', `Unknown circuit state: ${state.state}, resetting to CLOSED`);
-        await this.transitionToClosed();
-        return {
-          allowed: true,
-          state: CircuitBreakerState.CLOSED,
-        };
+      }
+      this.log('warn', `Unknown circuit state: ${stateStr}, resetting to CLOSED`);
+      await this.transitionToClosed();
+      return { allowed: true, state: CircuitBreakerState.CLOSED };
     }
+    return { allowed: true, state: CircuitBreakerState.CLOSED };
   }
 
   /**
@@ -393,8 +410,7 @@ export class CircuitBreaker {
     const state = await this.getStateSnapshot();
 
     if (state.state === CircuitBreakerState.HALF_OPEN) {
-      const newSuccessCount = state.successCount + 1;
-      await this.redis.set(this.keys.successCount, newSuccessCount.toString());
+      const newSuccessCount = await this.redis.incr(this.keys.successCount);
       await this.redis.expire(this.keys.successCount, this.getKeyTtl());
 
       if (newSuccessCount >= this.config.successThreshold) {
@@ -414,8 +430,7 @@ export class CircuitBreaker {
 
     // In CLOSED state, reset failures if any
     if (state.failures > 0) {
-      await this.redis.set(this.keys.failures, '0');
-      await this.redis.expire(this.keys.failures, this.getKeyTtl());
+      await this.redis.set(this.keys.failures, '0', this.getKeyTtl());
     }
 
     return { state: state.state };
@@ -433,10 +448,21 @@ export class CircuitBreaker {
     // Add to sliding window
     await this.addEvent('failure');
 
-    const state = await this.getStateSnapshot();
+    const now = Date.now();
+    const ttl = this.getKeyTtl();
+    const luaOutcome = await this.evalCachedScript(
+      ATOMIC_FAILURE_SCRIPT,
+      'failureScriptSha',
+      3,
+      this.keys.state,
+      this.keys.failures,
+      this.keys.lastFailure,
+      this.config.failureThreshold,
+      now,
+      ttl,
+    );
 
-    // In HALF_OPEN, any failure immediately reopens
-    if (state.state === CircuitBreakerState.HALF_OPEN) {
+    if (luaOutcome === 'HALF_OPEN') {
       await this.transitionToOpen();
       return {
         state: CircuitBreakerState.OPEN,
@@ -444,8 +470,15 @@ export class CircuitBreaker {
       };
     }
 
-    // In CLOSED state, use sliding window stats for threshold check
     const stats = await this.getSlidingWindowStats();
+    if (luaOutcome === 'OPENED' || luaOutcome === 'OPEN') {
+      this.logTransition(CircuitBreakerState.OPEN);
+      return {
+        state: CircuitBreakerState.OPEN,
+        transition: luaOutcome === 'OPENED' ? 'CLOSED→OPEN' : undefined,
+        failures: Math.max(stats.failures, this.config.failureThreshold),
+      };
+    }
 
     if (stats.failures >= this.config.failureThreshold) {
       await this.transitionToOpen();
@@ -587,21 +620,6 @@ export class CircuitBreaker {
   }
 
   /**
-   * Transition to HALF_OPEN state
-   */
-  private async transitionToHalfOpen(): Promise<void> {
-    const ttl = this.getKeyTtl();
-
-    await Promise.all([
-      this.redis.set(this.keys.state, CircuitBreakerState.HALF_OPEN, ttl),
-      this.redis.set(this.keys.halfOpenCount, '0', ttl),
-      this.redis.set(this.keys.successCount, '0', ttl),
-    ]);
-
-    this.logTransition(CircuitBreakerState.HALF_OPEN);
-  }
-
-  /**
    * Transition to CLOSED state
    */
   private async transitionToClosed(): Promise<void> {
@@ -622,7 +640,7 @@ export class CircuitBreaker {
    */
   private async addEvent(type: 'success' | 'failure'): Promise<void> {
     const now = Date.now();
-    const member = `${type}:${now}:${Math.random().toString(36).substr(2, 9)}`;
+    const member = `${type}:${now}:${randomUUID()}`;
     
     await this.redis.zadd(this.keys.events, now, member);
     await this.redis.expire(this.keys.events, Math.ceil(this.config.monitoringPeriod / 1000));
@@ -717,6 +735,44 @@ const ATOMIC_FAILURE_SCRIPT = `
   end
   
   return current_state
+`;
+
+const ATOMIC_CHECK_GATE_SCRIPT = `
+  local state_key = KEYS[1]
+  local last_failure_key = KEYS[2]
+  local half_open_key = KEYS[3]
+  local success_key = KEYS[4]
+
+  local now = tonumber(ARGV[1])
+  local recovery_timeout = tonumber(ARGV[2])
+  local half_open_max = tonumber(ARGV[3])
+  local ttl = tonumber(ARGV[4])
+
+  local st = redis.call('GET', state_key) or 'CLOSED'
+  if st == 'CLOSED' then
+    return {'ALLOW', 'CLOSED', '0'}
+  elseif st == 'OPEN' then
+    local lf = tonumber(redis.call('GET', last_failure_key) or '0')
+    local elapsed = now - lf
+    if elapsed >= recovery_timeout then
+      redis.call('SET', state_key, 'HALF_OPEN', 'EX', ttl)
+      redis.call('SET', half_open_key, '1', 'EX', ttl)
+      redis.call('SET', success_key, '0', 'EX', ttl)
+      return {'ALLOW_PROBE', 'HALF_OPEN', '1'}
+    end
+    return {'DENY_OPEN', 'OPEN', tostring(recovery_timeout - elapsed)}
+  elseif st == 'HALF_OPEN' then
+    local cnt = tonumber(redis.call('GET', half_open_key) or '0')
+    if cnt >= half_open_max then
+      return {'DENY_HALF', 'HALF_OPEN', '0'}
+    end
+    local next_cnt = redis.call('INCR', half_open_key)
+    redis.call('EXPIRE', half_open_key, ttl)
+    return {'ALLOW_PROBE', 'HALF_OPEN', tostring(next_cnt)}
+  end
+
+  redis.call('SET', state_key, 'CLOSED', 'EX', ttl)
+  return {'ALLOW', 'CLOSED', '0'}
 `;
 
 /**

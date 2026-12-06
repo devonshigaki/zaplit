@@ -115,7 +115,8 @@ const slidingWindowScript = `
   if count >= maxRequests then
     -- Get oldest entry for retry-after calculation
     local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
-    return {0, oldest[2], count}
+    local resetAt = (tonumber(oldest[2]) or now) + windowMs
+    return {0, resetAt, count}
   end
   
   -- Add new entry strictly inside KEYS[1] (no undeclared ':seq' key)
@@ -158,14 +159,15 @@ async function checkRedisLimit(ip: string): Promise<RateLimitResult> {
       nonce
     ) as [number, number, number];
 
-    const [allowed, resetTime, currentCount] = result;
+    const [allowed, rawResetTime, currentCount] = result;
+    const resetTime = Number(rawResetTime) || now + windowMs;
 
     if (!allowed) {
       return {
         allowed: false,
         remaining: 0,
         resetTime,
-        retryAfter: Math.ceil((resetTime - now) / 1000),
+        retryAfter: Math.max(1, Math.ceil((resetTime - now) / 1000)),
       };
     }
 

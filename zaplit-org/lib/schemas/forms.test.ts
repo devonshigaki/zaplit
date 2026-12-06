@@ -70,6 +70,15 @@ describe('contactFormSchema', () => {
     expect(result.success).toBe(true)
   })
 
+  it('should reject oversized optional fields', () => {
+    const oversized = {
+      name: 'J'.repeat(121),
+      email: 'john@example.com',
+      message: 'This is a valid test message',
+    }
+    expect(contactFormSchema.safeParse(oversized).success).toBe(false)
+  })
+
   it('should reject XSS attempts in message', () => {
     const xssAttempt = {
       name: 'John Doe',

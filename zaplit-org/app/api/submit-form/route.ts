@@ -12,12 +12,17 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { createHmac, randomBytes } from "crypto";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { RATE_LIMITS, RETRY_CONFIG, API_TIMEOUTS, SECURITY, VALIDATION } from "@/lib/constants";
 import { logger, getLoggerWithContext } from "@/lib/logger";
 import { checkRateLimit } from "@/lib/redis/rate-limiter";
+import {
+  formTypeSchema,
+  contactFormSchema,
+  consultationFormSchema,
+  newsletterFormSchema,
+} from "@/lib/schemas/forms";
 
 const MAX_FORM_BODY_BYTES = 64 * 1024;
 const EPHEMERAL_BOOT_AUDIT_KEY = randomBytes(32).toString("hex");
@@ -57,48 +62,7 @@ async function readBoundedUtf8(request: NextRequest, limitBytes: number): Promis
 
 
 /**
- * Valid form types for submission routing
- */
-const formTypeSchema = z.enum(["consultation", "contact", "newsletter"]);
-
-/**
- * Contact form schema
- */
-const contactFormSchema = z.object({
-  name: z.string().min(VALIDATION.MIN_NAME_LENGTH, "Name is required"),
-  email: z.string().email("Valid email required"),
-  company: z.string().optional(),
-  subject: z.string().optional(),
-  message: z.string().min(VALIDATION.MIN_MESSAGE_LENGTH, "Message must be at least 10 characters"),
-  website: z.string().optional(), // Honeypot
-});
-
-/**
- * Consultation form schema
- */
-const consultationFormSchema = z.object({
-  name: z.string().min(VALIDATION.MIN_NAME_LENGTH, "Name is required"),
-  email: z.string().email("Valid email required"),
-  company: z.string().min(VALIDATION.MIN_NAME_LENGTH, "Company is required"),
-  role: z.string().min(VALIDATION.MIN_NAME_LENGTH, "Role is required"),
-  teamSize: z.enum(["1–10", "11–50", "51–200", "200+"]),
-  techStack: z.array(z.string()).optional(),
-  securityLevel: z.enum(["standard", "high", "enterprise"]).optional(),
-  compliance: z.array(z.string()).optional(),
-  message: z.string().optional(),
-  website: z.string().optional(), // Honeypot
-});
-
-/**
- * Newsletter form schema
- */
-const newsletterFormSchema = z.object({
-  email: z.string().email("Valid email required"),
-  website: z.string().optional(), // Honeypot
-});
-
-/**
- * Map of form types to their validation schemas
+ * Map of form types to their canonical shared validation schemas (@zaplit/forms)
  */
 const schemaMap = {
   consultation: consultationFormSchema,
@@ -149,6 +113,11 @@ function isTrustedProxyIp(ip: string): boolean {
     const second = Number(low.split(".")[1]);
     if (Number.isInteger(second) && second >= 16 && second <= 31) return true;
   }
+  if (low.startsWith("100.")) {
+    const second = Number(low.split(".")[1]);
+    if (Number.isInteger(second) && second >= 64 && second <= 127) return true;
+  }
+  if (/^(fc|fd|fe[89ab])/.test(low)) return true;
   return false;
 }
 
@@ -167,16 +136,80 @@ function extractClientIp(request: NextRequest): string {
   return request.headers.get("x-real-ip")?.trim() || "unknown";
 }
 
+const BLOCKED_HOST_PREFIXES = [
+  "10.",
+  "192.168.",
+  "169.254.",
+  "0.",
+  "192.0.0.",
+  "192.0.2.",
+  "198.51.100.",
+  "203.0.113.",
+  "::",
+  "::ffff:",
+  "[::",
+  "64:ff9b:",
+  "[64:ff9b:",
+  "[fc",
+  "[fd",
+  "[fe8",
+  "[fe9",
+  "[fea",
+  "[feb",
+  "[fec",
+  "[fed",
+  "[fee",
+  "[fef",
+  "[ff",
+  "[100:",
+  "[2001:0:",
+  "[2001::",
+  "[2001:db8:",
+  "[2002:",
+  "[3fff:",
+  "[5f00:",
+] as const;
+
 function isAllowedRelayUrl(rawUrl: string | undefined): boolean {
   if (!rawUrl) return false;
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol === "https:") return true;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+    const imdsHost = ["metadata", "google", "internal"].join(".");
+    if (!host || host === "169.254.169.254" || host === imdsHost || host.endsWith(".internal")) {
+      return false;
+    }
+    const isLoopback = host === "localhost" || host === "::1" || host === "[::1]" || host.startsWith("127.");
+    const isPrivateIp =
+      host === "::" ||
+      BLOCKED_HOST_PREFIXES.some((prefix) => host.startsWith(prefix)) ||
+      /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+      /^198\.1[89]\./.test(host) ||
+      /^(22[4-9]|23\d|24\d|25[0-5])\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host);
     if (parsed.protocol === "http:") {
-      const host = parsed.hostname.toLowerCase();
+      if (host === "sovereign-agent.sovereign-system.svc.cluster.local") {
+        return true;
+      }
+      return process.env.NODE_ENV !== "production" && isLoopback;
+    }
+    if (parsed.protocol === "https:") {
+      if (isLoopback || isPrivateIp) return false;
+      const allowlistRaw = process.env.SOVEREIGN_AGENT_ALLOWED_HOSTS?.trim();
+      if (allowlistRaw) {
+        return allowlistRaw
+          .split(",")
+          .map((h) => h.trim().toLowerCase().replace(/\.$/, ""))
+          .filter(Boolean)
+          .includes(host);
+      }
+      const matchesBase = (base: string) => host === base || host.endsWith(`.${base}`);
       return (
-        host === "sovereign-agent.sovereign-system.svc.cluster.local" ||
-        host === "sovereign-agent.sovereign-system.svc.cluster.local."
+        matchesBase("zaplit.com") ||
+        matchesBase("zaplit.org") ||
+        matchesBase("shigaki.org") ||
+        host === "sovereign-agent.sovereign-system.svc.cluster.local"
       );
     }
     return false;
@@ -240,7 +273,7 @@ async function withRetry<T>(fn: () => Promise<T>, operationName: string): Promis
 async function forwardToSovereignAgent(
   formType: string,
   data: Record<string, unknown>,
-  metadata: Record<string, unknown>
+  _metadata: Record<string, unknown>
 ): Promise<{ success: boolean; error?: string }> {
   const agentFormUrl = process.env.SOVEREIGN_AGENT_FORM_URL?.trim();
   const formsSecret = process.env.FORMS_WEBHOOK_SECRET?.trim();
@@ -282,7 +315,7 @@ async function forwardToSovereignAgent(
         },
         body: rawPayload,
         redirect: "error",
-        signal: AbortSignal.timeout(API_TIMEOUTS.N8N_WEBHOOK_MS),
+        signal: AbortSignal.timeout(API_TIMEOUTS.WEBHOOK_TIMEOUT_MS),
       });
       if (!resp.ok) {
         if (resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429) {
@@ -296,34 +329,8 @@ async function forwardToSovereignAgent(
     return { success: false, error: "Sovereign agent webhook delivery failed" };
   }
 
-  const webhookUrl =
-    (formType === "consultation" && process.env.N8N_WEBHOOK_CONSULTATION) ||
-    (formType === "contact" && process.env.N8N_WEBHOOK_CONTACT) ||
-    (formType === "newsletter" && process.env.N8N_WEBHOOK_NEWSLETTER) ||
-    process.env.N8N_WEBHOOK_URL;
-  if (!webhookUrl || !isAllowedRelayUrl(webhookUrl)) {
-    logger.error({ formType }, "Neither valid SOVEREIGN_AGENT_FORM_URL nor N8N_WEBHOOK_URL configured");
-    return { success: false, error: "No valid webhook URL configured" };
-  }
-  const result = await withRetry(async () => {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (process.env.N8N_WEBHOOK_SECRET) headers["X-Webhook-Secret"] = process.env.N8N_WEBHOOK_SECRET;
-    const response = await fetch(webhookUrl, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ formType, data, metadata }),
-      redirect: "error",
-      signal: AbortSignal.timeout(API_TIMEOUTS.N8N_WEBHOOK_MS),
-    });
-    if (!response.ok) {
-      if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
-        throw new NonRetryableHttpError(response.status);
-      }
-      throw new Error(`HTTP ${response.status}`);
-    }
-    return true;
-  }, "fallback webhook");
-  return result ? { success: true } : { success: false, error: "Webhook delivery failed" };
+  logger.error({ formType }, "SOVEREIGN_AGENT_FORM_URL or FORMS_WEBHOOK_SECRET not configured");
+  return { success: false, error: "Sovereign agent webhook not configured" };
 }
 
 /**
@@ -384,18 +391,29 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
     if (rawText === null) {
       return createErrorResponse("Payload too large", 413, "PAYLOAD_TOO_LARGE");
     }
-    const body = JSON.parse(rawText);
-    const { formType, data } = body;
+    let parsedBody: unknown;
+    try {
+      parsedBody = JSON.parse(rawText);
+    } catch {
+      return createErrorResponse("Invalid JSON payload", 400, "INVALID_JSON");
+    }
+    if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
+      return createErrorResponse("Invalid JSON payload", 400, "INVALID_JSON");
+    }
+    const { formType, data } = parsedBody as {
+      formType?: unknown;
+      data?: Record<string, unknown>;
+    };
 
     // Validate form type
     const formTypeResult = formTypeSchema.safeParse(formType);
     if (!formTypeResult.success) {
-      log.warn({ formType: formType || "undefined" }, "Invalid form type received");
+      log.warn({ formType: typeof formType === "string" ? formType : "undefined" }, "Invalid form type received");
 
       logger.info({
         action: "VALIDATION_ERROR",
         formType: "unknown",
-        emailHash: data?.email ? hashEmail(data.email) : "",
+        emailHash: typeof data?.email === "string" ? hashEmail(data.email) : "",
         ipHash,
         success: false,
         error: "Invalid form type",
@@ -422,7 +440,7 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
       logger.info({
         action: "VALIDATION_ERROR",
         formType: formTypeResult.data,
-        emailHash: data?.email ? hashEmail(data.email) : "",
+        emailHash: typeof data?.email === "string" ? hashEmail(data.email) : "",
         ipHash,
         success: false,
         error: "Validation failed",
@@ -465,7 +483,7 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
       success: true,
     });
 
-    // Send to n8n
+    // Forward to Sovereign Agent
     const metadata = {
       submittedAt: new Date().toISOString(),
       source: process.env.SERVICE_NAME || "zaplit-org",
@@ -474,14 +492,14 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
       userAgent: request.headers.get("user-agent"),
     };
 
-    const n8nResult = await forwardToSovereignAgent(
+    const relayResult = await forwardToSovereignAgent(
       formTypeResult.data,
       sanitizedData as Record<string, unknown>,
       metadata
     );
 
-    if (!n8nResult.success) {
-      logger.error({ submissionId, formType: formTypeResult.data, error: n8nResult.error }, "Form webhook delivery failed");
+    if (!relayResult.success) {
+      logger.error({ submissionId, formType: formTypeResult.data, error: relayResult.error }, "Form webhook delivery failed");
       return createErrorResponse("Unable to deliver form submission", 502, "DELIVERY_FAILED");
     }
 
@@ -520,12 +538,14 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
  * @returns JSON response with status
  */
 function handleGet(): NextResponse {
-  return NextResponse.json({ 
-    status: "ok", 
-    timestamp: new Date().toISOString(),
-    service: "zaplit-org",
-    version: process.env.npm_package_version || "unknown",
-  });
+  return NextResponse.json(
+    {
+      status: "ok",
+      timestamp: new Date().toISOString(),
+      service: "zaplit-org",
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
 
 // Export handlers

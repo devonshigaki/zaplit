@@ -8,14 +8,12 @@ import { createComponentLogger } from "./logger";
 const logger = createComponentLogger("env-validation");
 
 const REQUIRED_PRODUCTION_SECRETS = [
-  'N8N_WEBHOOK_SECRET',
+  'FORMS_WEBHOOK_SECRET',
   'IP_HASH_SALT',
-  'SENTRY_DSN',
 ] as const;
 
 const REQUIRED_PRODUCTION_URLS = [
-  'N8N_WEBHOOK_CONSULTATION',
-  'N8N_WEBHOOK_CONTACT',
+  'SOVEREIGN_AGENT_FORM_URL',
 ] as const;
 
 /**

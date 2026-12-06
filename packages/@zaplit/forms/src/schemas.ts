@@ -22,18 +22,22 @@ export type FormType = z.infer<typeof formTypeSchema>;
  */
 export const contactFormSchema = z.object({
   name: z.string()
-    .min(VALIDATION.MIN_NAME_LENGTH, "Name is required"),
+    .min(VALIDATION.MIN_NAME_LENGTH, "Name is required")
+    .max(120, "Name too long"),
   email: z.string()
     .email("Valid email required")
     .max(VALIDATION.MAX_EMAIL_LENGTH, "Email too long"),
   company: z.string()
+    .max(200, "Company too long")
     .optional(),
   subject: z.string()
+    .max(255, "Subject too long")
     .optional(),
   message: z.string()
     .min(VALIDATION.MIN_MESSAGE_LENGTH, "Message must be at least 10 characters")
     .max(VALIDATION.MAX_INPUT_LENGTH, "Message too long"),
   website: z.string()
+    .max(255)
     .optional(), // Honeypot field - should always be empty
 });
 
@@ -47,25 +51,31 @@ export type ContactFormData = z.infer<typeof contactFormSchema>;
  */
 export const consultationFormSchema = z.object({
   name: z.string()
-    .min(VALIDATION.MIN_NAME_LENGTH, "Name is required"),
+    .min(VALIDATION.MIN_NAME_LENGTH, "Name is required")
+    .max(120, "Name too long"),
   email: z.string()
     .email("Valid email required")
     .max(VALIDATION.MAX_EMAIL_LENGTH, "Email too long"),
   company: z.string()
-    .min(VALIDATION.MIN_NAME_LENGTH, "Company is required"),
+    .min(VALIDATION.MIN_NAME_LENGTH, "Company is required")
+    .max(200, "Company too long"),
   role: z.string()
-    .min(VALIDATION.MIN_NAME_LENGTH, "Role is required"),
+    .min(VALIDATION.MIN_NAME_LENGTH, "Role is required")
+    .max(120, "Role too long"),
   teamSize: z.enum(["1–10", "11–50", "51–200", "200+"]),
-  techStack: z.array(z.string())
+  techStack: z.array(z.string().max(64))
+    .max(32)
     .optional(),
   securityLevel: z.enum(["standard", "high", "enterprise"])
     .optional(),
-  compliance: z.array(z.string())
+  compliance: z.array(z.string().max(64))
+    .max(32)
     .optional(),
   message: z.string()
     .max(VALIDATION.MAX_INPUT_LENGTH, "Message too long")
     .optional(),
   website: z.string()
+    .max(255)
     .optional(), // Honeypot field - should always be empty
 });
 
@@ -81,6 +91,7 @@ export const newsletterFormSchema = z.object({
     .email("Valid email required")
     .max(VALIDATION.MAX_EMAIL_LENGTH, "Email too long"),
   website: z.string()
+    .max(255)
     .optional(), // Honeypot field - should always be empty
 });
 

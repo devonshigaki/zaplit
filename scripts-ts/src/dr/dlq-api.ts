@@ -13,19 +13,18 @@
  *   const stats = await dlq.getStatistics();
  */
 
-import { Pool, QueryResult } from 'pg';
+import { Pool } from 'pg';
 import { Logger } from '../lib/logger.js';
+import { dispatchSovereignDlqReplay } from './sovereign-dlq-relay.js';
 import {
   DlqEntry,
   DlqStatus,
-  FailureCategory,
   DlqStats,
   DlqStatisticsView,
   ManualRetryRequest,
   ManualRetryResponse,
   DlqHealthStatus,
   HealthStatus,
-  HealthCheckResult,
   DlqQueryFilters,
   RetryHistoryEntry
 } from '../dlq/types.js';
@@ -36,15 +35,25 @@ import {
 
 const logger = new Logger({ prefix: 'DLQ-API' });
 
+const ALLOWED_DLQ_ORDER_COLUMNS = new Set([
+  'created_at',
+  'updated_at',
+  'first_failure_at',
+  'last_failure_at',
+  'next_retry_at',
+  'retry_count',
+  'status',
+]);
+
 // ============================================================================
 // DLQ Manager Class
 // ============================================================================
 
 export class DlqManager {
   private pool: Pool;
-  private n8nWebhookUrl?: string;
+  private sovereignFormUrl?: string;
 
-  constructor(databaseUrl: string, n8nWebhookUrl?: string) {
+  constructor(databaseUrl: string, sovereignFormUrl?: string) {
     this.pool = new Pool({
       connectionString: databaseUrl,
       max: 10,
@@ -52,7 +61,7 @@ export class DlqManager {
       connectionTimeoutMillis: 5000,
     });
 
-    this.n8nWebhookUrl = n8nWebhookUrl;
+    this.sovereignFormUrl = sovereignFormUrl || process.env.SOVEREIGN_AGENT_FORM_URL;
 
     // Handle pool errors
     this.pool.on('error', (err) => {
@@ -128,16 +137,18 @@ export class DlqManager {
     }
 
     if (filters.searchEmail) {
-      conditions.push(`original_payload->'body'->'data'->>'email' ILIKE $${paramIndex}`);
-      params.push(`%${filters.searchEmail}%`);
+      const escaped = filters.searchEmail.replace(/[\\%_]/g, '\\$&');
+      conditions.push(`original_payload->'body'->'data'->>'email' ILIKE $${paramIndex} ESCAPE '\\'`);
+      params.push(`%${escaped}%`);
       paramIndex++;
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const orderBy = filters.orderBy || 'created_at';
-    const orderDirection = filters.orderDirection || 'DESC';
-    const limit = filters.limit || 100;
-    const offset = filters.offset || 0;
+    const requestedOrderBy = String(filters.orderBy || 'created_at');
+    const orderBy = ALLOWED_DLQ_ORDER_COLUMNS.has(requestedOrderBy) ? requestedOrderBy : 'created_at';
+    const orderDirection = filters.orderDirection === 'ASC' ? 'ASC' : 'DESC';
+    const limit = Math.max(1, Math.min(500, Math.trunc(Number(filters.limit) || 100)));
+    const offset = Math.max(0, Math.trunc(Number(filters.offset) || 0));
 
     const query = `
       SELECT 
@@ -202,22 +213,22 @@ export class DlqManager {
   async getStatistics(): Promise<DlqStats> {
     const result = await this.pool.query<DlqStats>(`
       SELECT 
-        COUNT(*) FILTER (WHERE status = 'PENDING_RETRY') as pending_retry_count,
-        COUNT(*) FILTER (WHERE status = 'IN_PROGRESS') as in_progress_count,
-        COUNT(*) FILTER (WHERE status = 'RESOLVED') as resolved_count,
-        COUNT(*) FILTER (WHERE status = 'PERMANENT_FAILURE') as permanent_failure_count,
-        COUNT(*) FILTER (WHERE status = 'MANUAL_REVIEW') as manual_review_count,
-        COUNT(*) FILTER (WHERE status = 'DISCARDED') as discarded_count,
-        AVG(retry_count) FILTER (WHERE status IN ('PENDING_RETRY', 'PERMANENT_FAILURE')) as avg_retry_count,
-        MAX(retry_count) as max_retry_count,
+        COUNT(*) FILTER (WHERE status = 'PENDING_RETRY')::int as "pendingRetryCount",
+        COUNT(*) FILTER (WHERE status = 'IN_PROGRESS')::int as "inProgressCount",
+        COUNT(*) FILTER (WHERE status = 'RESOLVED')::int as "resolvedCount",
+        COUNT(*) FILTER (WHERE status = 'PERMANENT_FAILURE')::int as "permanentFailureCount",
+        COUNT(*) FILTER (WHERE status = 'MANUAL_REVIEW')::int as "manualReviewCount",
+        COUNT(*) FILTER (WHERE status = 'DISCARDED')::int as "discardedCount",
+        AVG(retry_count) FILTER (WHERE status IN ('PENDING_RETRY', 'PERMANENT_FAILURE')) as "avgRetryCount",
+        COALESCE(MAX(retry_count), 0)::int as "maxRetryCount",
         AVG(EXTRACT(EPOCH FROM (NOW() - first_failure_at))/3600) 
-          FILTER (WHERE status = 'PENDING_RETRY') as avg_pending_hours,
+          FILTER (WHERE status = 'PENDING_RETRY') as "avgPendingHours",
         ROUND(
           100.0 * COUNT(*) FILTER (WHERE status = 'RESOLVED' AND resolved_at > NOW() - INTERVAL '24 hours') / 
           NULLIF(COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '24 hours'), 0), 
           2
-        ) as success_rate_24h,
-        COUNT(*) FILTER (WHERE status = 'PENDING_RETRY' AND next_retry_at <= NOW()) as ready_for_retry_count
+        ) as "successRate24h",
+        COUNT(*) FILTER (WHERE status = 'PENDING_RETRY' AND next_retry_at <= NOW())::int as "readyForRetryCount"
       FROM form_submission_dlq
     `);
 
@@ -256,6 +267,7 @@ export class DlqManager {
     resolved: number;
     permanent: number;
   }>> {
+    const safeHours = Math.max(1, Math.min(24 * 90, Math.trunc(Number(hours) || 24)));
     const result = await this.pool.query(`
       SELECT 
         DATE_TRUNC('hour', created_at) as hour,
@@ -263,10 +275,10 @@ export class DlqManager {
         COUNT(*) FILTER (WHERE status = 'RESOLVED') as resolved,
         COUNT(*) FILTER (WHERE status = 'PERMANENT_FAILURE') as permanent
       FROM form_submission_dlq
-      WHERE created_at > NOW() - INTERVAL '${hours} hours'
+      WHERE created_at > NOW() - ($1::int * INTERVAL '1 hour')
       GROUP BY DATE_TRUNC('hour', created_at)
       ORDER BY hour DESC
-    `);
+    `, [safeHours]);
 
     return result.rows;
   }
@@ -382,7 +394,7 @@ export class DlqManager {
    * Trigger manual retry for a DLQ entry
    */
   async manualRetry(id: string, options: ManualRetryRequest = {}): Promise<ManualRetryResponse> {
-    const { force = false, skipValidation = false, dryRun = false, notes } = options;
+    const { force = false, dryRun = false, notes } = options;
 
     // Fetch entry
     const entry = await this.getEntryById(id);
@@ -414,6 +426,15 @@ export class DlqManager {
       };
     }
 
+    if (entry.status === DlqStatus.IN_PROGRESS) {
+      return {
+        success: false,
+        dlqId: id,
+        message: 'Entry retry is already in progress.',
+        error: 'IN_PROGRESS'
+      };
+    }
+
     // Dry run - just validate
     if (dryRun) {
       return {
@@ -430,17 +451,37 @@ export class DlqManager {
     }
 
     try {
-      // Reset for retry
-      await this.pool.query(`
-        SELECT reset_for_manual_retry($1, $2, $3)
-      `, [id, true, notes || 'Manual retry via API']);
+      // If Sovereign Agent form URL is configured, atomically claim IN_PROGRESS before dispatching
+      // so concurrent retry-processor workers cannot double-deliver the same webhook.
+      if (this.sovereignFormUrl) {
+        const claimRes = await this.pool.query<{ id: string }>(
+          `UPDATE form_submission_dlq
+           SET status = 'IN_PROGRESS',
+               retry_count = $2,
+               review_notes = COALESCE(review_notes || E'\\n', '') || $3,
+               assigned_to = NULL,
+               updated_at = NOW()
+           WHERE id = $1 AND status <> 'IN_PROGRESS'
+           RETURNING id`,
+          [
+            id,
+            force ? 0 : entry.retry_count,
+            `[Manual Retry ${new Date().toISOString()}]: ${notes || 'Manual retry via API'}`,
+          ],
+        );
+        if (claimRes.rows.length === 0) {
+          return {
+            success: false,
+            dlqId: id,
+            message: 'Entry retry is already in progress.',
+            error: 'IN_PROGRESS'
+          };
+        }
 
-      // If webhook URL is configured, trigger immediate retry
-      if (this.n8nWebhookUrl) {
         const retryResult = await this.triggerRetryWebhook(entry);
-        
+
         if (retryResult.success) {
-          await this.markResolved(id, entry.retry_count, retryResult.processingTimeMs || 0);
+          await this.markResolved(id, force ? 0 : entry.retry_count, retryResult.processingTimeMs || 0);
           return {
             success: true,
             dlqId: id,
@@ -448,6 +489,16 @@ export class DlqManager {
             result: retryResult
           };
         } else {
+          await this.pool.query(
+            `UPDATE form_submission_dlq
+             SET status = 'PENDING_RETRY',
+                 retry_count = $2,
+                 next_retry_at = calculate_next_retry($2, error_category),
+                 last_failure_at = NOW(),
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [id, (force ? 0 : entry.retry_count) + 1],
+          );
           return {
             success: false,
             dlqId: id,
@@ -457,6 +508,11 @@ export class DlqManager {
           };
         }
       }
+
+      // Reset for scheduled retry when no direct replay URL is configured
+      await this.pool.query(`
+        SELECT reset_for_manual_retry($1, $2, $3)
+      `, [id, true, notes || 'Manual retry via API']);
 
       return {
         success: true,
@@ -478,7 +534,7 @@ export class DlqManager {
   }
 
   /**
-   * Trigger immediate retry via webhook
+   * Trigger immediate retry via HMAC-signed Sovereign Agent relay
    */
   private async triggerRetryWebhook(entry: DlqEntry): Promise<{
     success: boolean;
@@ -486,49 +542,7 @@ export class DlqManager {
     error?: string;
     httpStatusCode?: number;
   }> {
-    const startTime = Date.now();
-    
-    if (!this.n8nWebhookUrl) {
-      return { success: false, error: 'N8N_WEBHOOK_URL not configured' };
-    }
-
-    const retryPath = process.env.DLQ_RETRY_PATH || '/webhook/retry-submission';
-    const webhookUrl = `${this.n8nWebhookUrl.replace(/\/$/, '')}${retryPath}`;
-
-    try {
-      const response = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-DLQ-Retry': 'true',
-          'X-DLQ-Entry-ID': entry.id,
-          'X-DLQ-Attempt': String(entry.retry_count + 1),
-          'X-DLQ-Manual': 'true'
-        },
-        body: JSON.stringify(entry.original_payload),
-        signal: AbortSignal.timeout(30000)
-      });
-
-      const processingTimeMs = Date.now() - startTime;
-
-      if (response.ok) {
-        return { success: true, processingTimeMs, httpStatusCode: response.status };
-      } else {
-        const errorText = await response.text().catch(() => 'Unknown error');
-        return {
-          success: false,
-          error: `HTTP ${response.status}: ${errorText.substring(0, 200)}`,
-          processingTimeMs,
-          httpStatusCode: response.status
-        };
-      }
-    } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : String(error),
-        processingTimeMs: Date.now() - startTime
-      };
-    }
+    return dispatchSovereignDlqReplay(entry, this.sovereignFormUrl, { 'X-DLQ-Manual': 'true' });
   }
 
   /**
@@ -750,13 +764,13 @@ export class DlqManager {
 // Export factory function
 // ============================================================================
 
-export function createDlqManager(n8nWebhookUrl?: string): DlqManager {
+export function createDlqManager(sovereignFormUrl?: string): DlqManager {
   const databaseUrl = process.env.DLQ_DATABASE_URL;
   if (!databaseUrl) {
     throw new Error('DLQ_DATABASE_URL environment variable is required');
   }
   
-  return new DlqManager(databaseUrl, n8nWebhookUrl || process.env.N8N_WEBHOOK_URL);
+  return new DlqManager(databaseUrl, sovereignFormUrl || process.env.SOVEREIGN_AGENT_FORM_URL);
 }
 
 // Export types

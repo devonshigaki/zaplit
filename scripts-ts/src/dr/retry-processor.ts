@@ -9,17 +9,17 @@
  * 
  * Environment Variables:
  *   DLQ_DATABASE_URL - PostgreSQL connection string (required)
- *   N8N_WEBHOOK_URL - Base URL for n8n webhooks (required)
- *   DLQ_RETRY_PATH - Webhook path for retry submissions (default: /webhook/retry-submission)
+ *   SOVEREIGN_AGENT_FORM_URL - Sovereign Agent intake endpoint (required unless --dry-run)
+ *   FORMS_WEBHOOK_SECRET - HMAC-SHA256 signing secret for Sovereign Agent relay (required unless --dry-run)
  *   DLQ_BATCH_SIZE - Number of items to process per run (default: 50)
  *   DLQ_LOG_LEVEL - Logging level: debug|info|warn|error (default: info)
  */
 
-import { Pool, PoolClient, QueryResult } from 'pg';
+import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { Logger } from '../lib/logger.js';
+import { dispatchSovereignDlqReplay } from './sovereign-dlq-relay.js';
 import {
   DlqEntry,
-  DlqStatus,
   FailureCategory,
   RetryConfig,
   NextRetryCalculation,
@@ -114,9 +114,9 @@ class DatabaseConnection {
     }
   }
 
-  async query<T = unknown>(sql: string, params?: unknown[]): Promise<QueryResult<T>> {
+  async query<T extends QueryResultRow = QueryResultRow>(sql: string, params?: unknown[]): Promise<QueryResult<T>> {
     const pool = await this.connect();
-    return pool.query(sql, params);
+    return pool.query<T>(sql, params);
   }
 
   async getClient(): Promise<PoolClient> {
@@ -215,7 +215,7 @@ export function detectPoisonMessage(
 // ============================================================================
 
 /**
- * Query DLQ entries ready for retry
+ * Read-only query of DLQ entries ready for retry (for --dry-run inspection)
  */
 async function getPendingRetries(limit: number = 50): Promise<DlqEntry[]> {
   const result = await db.query<DlqEntry>(`
@@ -232,7 +232,6 @@ async function getPendingRetries(limit: number = 50): Promise<DlqEntry[]> {
       AND next_retry_at <= NOW()
     ORDER BY next_retry_at ASC, created_at ASC
     LIMIT $1
-    FOR UPDATE SKIP LOCKED
   `, [limit]);
 
   return result.rows.map(row => ({
@@ -244,14 +243,43 @@ async function getPendingRetries(limit: number = 50): Promise<DlqEntry[]> {
 }
 
 /**
- * Update DLQ entry status to IN_PROGRESS
+ * Atomically claim due DLQ entries inside a single PostgreSQL CTE so FOR UPDATE SKIP LOCKED
+ * holds row locks continuously through the UPDATE to status='IN_PROGRESS', including stale
+ * IN_PROGRESS leases abandoned by crashed workers after 10 minutes.
  */
-async function markInProgress(id: string): Promise<void> {
-  await db.query(`
-    UPDATE form_submission_dlq 
+async function claimPendingRetries(limit: number = 50): Promise<DlqEntry[]> {
+  const result = await db.query<DlqEntry>(`
+    WITH claimed AS (
+      SELECT id
+      FROM form_submission_dlq
+      WHERE (
+        (status = 'PENDING_RETRY' AND next_retry_at <= NOW())
+        OR (status = 'IN_PROGRESS' AND updated_at <= NOW() - INTERVAL '10 minutes')
+      )
+      ORDER BY next_retry_at ASC NULLS FIRST, created_at ASC
+      LIMIT $1
+      FOR UPDATE SKIP LOCKED
+    )
+    UPDATE form_submission_dlq d
     SET status = 'IN_PROGRESS', updated_at = NOW()
-    WHERE id = $1
-  `, [id]);
+    FROM claimed
+    WHERE d.id = claimed.id
+    RETURNING
+      d.id, d.execution_id, d.original_payload, d.normalized_payload,
+      d.error_message, d.error_stack, d.error_category, d.failed_node, d.http_status_code,
+      d.status, d.retry_count, d.max_retries,
+      d.first_failure_at, d.last_failure_at, d.next_retry_at, d.resolved_at,
+      d.retry_history, d.source_ip, d.user_agent, d.form_type,
+      d.workflow_version, d.environment, d.n8n_instance_id,
+      d.assigned_to, d.review_notes, d.created_at, d.updated_at
+  `, [limit]);
+
+  return result.rows.map(row => ({
+    ...row,
+    retry_history: typeof row.retry_history === 'string' 
+      ? JSON.parse(row.retry_history) 
+      : row.retry_history || []
+  }));
 }
 
 /**
@@ -366,67 +394,17 @@ async function archiveOldEntries(olderThanDays: number = 30): Promise<number> {
 // ============================================================================
 
 /**
- * Attempt to retry a failed submission by calling the n8n webhook
+ * Attempt to retry a failed submission by calling the Sovereign Agent intake endpoint.
  */
 async function attemptRetry(entry: DlqEntry): Promise<RetryResult> {
-  const startTime = Date.now();
-  const n8nBaseUrl = process.env.N8N_WEBHOOK_URL;
-  
-  if (!n8nBaseUrl) {
-    return {
-      dlqId: entry.id,
-      success: false,
-      error: 'N8N_WEBHOOK_URL not configured',
-      processingTimeMs: Date.now() - startTime
-    };
-  }
-
-  const retryPath = process.env.DLQ_RETRY_PATH || '/webhook/retry-submission';
-  const webhookUrl = `${n8nBaseUrl.replace(/\/$/, '')}${retryPath}`;
-
-  try {
-    const response = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-DLQ-Retry': 'true',
-        'X-DLQ-Entry-ID': entry.id,
-        'X-DLQ-Attempt': String(entry.retry_count + 1)
-      },
-      body: JSON.stringify(entry.original_payload),
-      signal: AbortSignal.timeout(30000) // 30 second timeout
-    });
-
-    const processingTimeMs = Date.now() - startTime;
-
-    if (response.ok) {
-      return {
-        dlqId: entry.id,
-        success: true,
-        processingTimeMs,
-        httpStatusCode: response.status
-      };
-    } else {
-      const errorText = await response.text().catch(() => 'Unknown error');
-      return {
-        dlqId: entry.id,
-        success: false,
-        error: `HTTP ${response.status}: ${errorText.substring(0, 200)}`,
-        processingTimeMs,
-        httpStatusCode: response.status
-      };
-    }
-  } catch (error) {
-    const processingTimeMs = Date.now() - startTime;
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    
-    return {
-      dlqId: entry.id,
-      success: false,
-      error: errorMessage,
-      processingTimeMs
-    };
-  }
+  const res = await dispatchSovereignDlqReplay(entry);
+  return {
+    dlqId: entry.id,
+    success: res.success,
+    error: res.error,
+    processingTimeMs: res.processingTimeMs,
+    httpStatusCode: res.httpStatusCode,
+  };
 }
 
 // ============================================================================
@@ -460,12 +438,7 @@ async function processEntry(entry: DlqEntry, dryRun: boolean = false): Promise<R
     };
   }
 
-  // Mark as in progress
-  if (!dryRun) {
-    await markInProgress(entry.id);
-  }
-
-  // Attempt retry
+  // Attempt retry (live entries were already atomically claimed to IN_PROGRESS via claimPendingRetries)
   const result = await attemptRetry(entry);
 
   if (result.success) {
@@ -498,6 +471,9 @@ async function processEntry(entry: DlqEntry, dryRun: boolean = false): Promise<R
   return result;
 }
 
+let isShuttingDown = false;
+let activeBatchPromise: Promise<ProcessBatchResult> | null = null;
+
 /**
  * Process a batch of pending retries
  */
@@ -510,8 +486,8 @@ async function processBatch(dryRun: boolean = false): Promise<ProcessBatchResult
     'Timestamp': new Date().toISOString()
   });
 
-  // Get pending entries
-  const pendingEntries = await getPendingRetries(batchSize);
+  // Atomically claim pending entries (or read-only in dryRun)
+  const pendingEntries = dryRun ? await getPendingRetries(batchSize) : await claimPendingRetries(batchSize);
   
   if (pendingEntries.length === 0) {
     logger.info('No pending retries found');
@@ -536,6 +512,10 @@ async function processBatch(dryRun: boolean = false): Promise<ProcessBatchResult
 
   // Process each entry
   for (const entry of pendingEntries) {
+    if (isShuttingDown) {
+      logger.warn('Shutdown requested; stopping remaining batch items so leased rows stay reclaimable');
+      break;
+    }
     try {
       const retryResult = await processEntry(entry, dryRun);
       result.processed++;
@@ -586,8 +566,8 @@ async function main(): Promise<void> {
       throw new Error('DLQ_DATABASE_URL environment variable is required');
     }
 
-    if (!dryRun && !process.env.N8N_WEBHOOK_URL) {
-      throw new Error('N8N_WEBHOOK_URL environment variable is required (or use --dry-run)');
+    if (!dryRun && (!process.env.SOVEREIGN_AGENT_FORM_URL || !process.env.FORMS_WEBHOOK_SECRET)) {
+      throw new Error('SOVEREIGN_AGENT_FORM_URL and FORMS_WEBHOOK_SECRET are required (or use --dry-run)');
     }
 
     // Archive old entries if requested
@@ -597,7 +577,9 @@ async function main(): Promise<void> {
     }
 
     // Run processing
-    await processBatch(dryRun);
+    activeBatchPromise = processBatch(dryRun);
+    await activeBatchPromise;
+    activeBatchPromise = null;
 
     // Single run mode
     if (runOnce) {
@@ -611,11 +593,15 @@ async function main(): Promise<void> {
     logger.info(`Entering continuous mode (interval: ${intervalMs}ms)`);
 
     setInterval(async () => {
+      if (isShuttingDown || activeBatchPromise) return;
       try {
-        await processBatch(dryRun);
+        activeBatchPromise = processBatch(dryRun);
+        await activeBatchPromise;
       } catch (error) {
         const errorMsg = error instanceof Error ? error.message : String(error);
         logger.error(`Error in processing interval: ${errorMsg}`);
+      } finally {
+        activeBatchPromise = null;
       }
     }, intervalMs);
 
@@ -627,17 +613,24 @@ async function main(): Promise<void> {
   }
 }
 
-// Handle graceful shutdown
-process.on('SIGINT', async () => {
-  logger.info('Received SIGINT, shutting down gracefully...');
+// Handle graceful shutdown (drain active in-flight entry before closing DB pool)
+async function shutdownGracefully(signal: string): Promise<void> {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  logger.info(`Received ${signal}, draining active DLQ batch before shutdown...`);
+  if (activeBatchPromise) {
+    await activeBatchPromise.catch(() => {});
+  }
   await db.end();
   process.exit(0);
+}
+
+process.on('SIGINT', () => {
+  void shutdownGracefully('SIGINT');
 });
 
-process.on('SIGTERM', async () => {
-  logger.info('Received SIGTERM, shutting down gracefully...');
-  await db.end();
-  process.exit(0);
+process.on('SIGTERM', () => {
+  void shutdownGracefully('SIGTERM');
 });
 
 // Run if called directly
@@ -649,6 +642,7 @@ if (require.main === module) {
 export {
   db,
   getPendingRetries,
+  claimPendingRetries,
   processEntry,
   processBatch,
   markResolved,

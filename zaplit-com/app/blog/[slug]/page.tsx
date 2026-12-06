@@ -2,7 +2,7 @@ import Link from "next/link"
 import { Terminal, ArrowLeft, ArrowRight, Clock } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { notFound } from "next/navigation"
-import { getAllZaplitPosts, posts, sanitizeAgentMediaPath, sanitizeXyzUrl } from "@/lib/blog-posts"
+import { getAllZaplitPosts, posts, sanitizeAgentMediaPath, sanitizeSafeHref, sanitizeXyzUrl } from "@/lib/blog-posts"
 
 export const revalidate = 60
 
@@ -34,23 +34,42 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
   const prev = all[postIndex + 1] ?? null
   const next = all[postIndex - 1] ?? null
 
-  // Parse markdown-ish content into sections
-  const sections = post.content.split("\n\n").map((block, i) => {
-    if (block.startsWith("## ")) {
-      return <h2 key={i} className="text-2xl font-serif italic mt-12 mb-4 text-foreground">{block.replace("## ", "")}</h2>
-    }
-    if (block.startsWith("**") && block.endsWith("**")) {
-      return <p key={i} className="font-medium text-foreground mb-4">{block.replace(/\*\*/g, "")}</p>
-    }
-    // Handle inline bold
-    const parts = block.split(/(\*\*[^*]+\*\*)/)
-    const rendered = parts.map((part, j) => {
+  // Parse markdown-ish content into sections (code, quote, headings, links, bold)
+  const renderInline = (text: string) => {
+    const parts = text.split(/(\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*)/)
+    return parts.map((part, j) => {
+      const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/)
+      if (linkMatch) {
+        return (
+          <a key={j} href={sanitizeSafeHref(linkMatch[2])} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 text-foreground">
+            {linkMatch[1]}
+          </a>
+        )
+      }
       if (part.startsWith("**") && part.endsWith("**")) {
         return <strong key={j}>{part.replace(/\*\*/g, "")}</strong>
       }
       return part
     })
-    return <p key={i} className="text-muted-foreground leading-relaxed mb-4">{rendered}</p>
+  }
+  const sections = post.content.split("\n\n").map((block, i) => {
+    if (block.startsWith("```") && block.endsWith("```")) {
+      const codeBody = block.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, "")
+      return <pre key={i} className="overflow-x-auto rounded-md border border-border bg-muted/40 p-4 font-mono text-xs mb-4"><code>{codeBody}</code></pre>
+    }
+    if (block.startsWith("> ")) {
+      return <blockquote key={i} className="border-l-2 border-border pl-4 italic text-muted-foreground mb-4">{renderInline(block.replace(/^>\s?/gm, ""))}</blockquote>
+    }
+    if (block.startsWith("### ")) {
+      return <h3 key={i} className="text-xl font-serif italic mt-8 mb-3 text-foreground">{renderInline(block.replace("### ", ""))}</h3>
+    }
+    if (block.startsWith("## ")) {
+      return <h2 key={i} className="text-2xl font-serif italic mt-12 mb-4 text-foreground">{renderInline(block.replace("## ", ""))}</h2>
+    }
+    if (block.startsWith("**") && block.endsWith("**")) {
+      return <p key={i} className="font-medium text-foreground mb-4">{block.replace(/\*\*/g, "")}</p>
+    }
+    return <p key={i} className="text-muted-foreground leading-relaxed mb-4">{renderInline(block)}</p>
   })
 
   return (

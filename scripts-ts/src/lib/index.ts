@@ -2,28 +2,20 @@
  * Shared library exports for Zaplit Scripts TypeScript
  */
 
-export { 
-  logger, 
+export {
+  logger,
   createCheckLogger,
   Logger,
-  type LogLevel 
+  type LogLevel
 } from './logger.js';
 
-export { 
-  execCommand, 
-  execCommandSilent, 
+export {
+  execCommand,
+  execCommandSilent,
   CommandExecutor,
-  type ExecResult, 
-  type ExecOptions 
+  type ExecResult,
+  type ExecOptions
 } from './exec.js';
-
-export { 
-  GCloudClient, 
-  createGCloudClient,
-  type GCloudConfig,
-  type VMInstance,
-  type DiskInfo 
-} from './gcloud.js';
 
 // Circuit Breaker exports
 export {

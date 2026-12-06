@@ -44,7 +44,7 @@ export class Logger {
     }
   }
 
-  private log(level: 'info' | 'error' | 'warn' | 'debug', msg: string, meta?: Record<string, unknown>) {
+  private writeLog(level: 'info' | 'error' | 'warn' | 'debug', msg: string, meta?: Record<string, unknown>) {
     const logData = { check: this.checkName, ...meta };
     if (this.prefix) {
       logger[level](logData, `[${this.prefix}] ${msg}`);
@@ -54,31 +54,31 @@ export class Logger {
   }
 
   info(msg: string, meta?: Record<string, unknown>) {
-    this.log('info', msg, meta);
+    this.writeLog('info', msg, meta);
   }
 
   error(msg: string, error?: Error | string, meta?: Record<string, unknown>) {
     const errorData = error instanceof Error 
       ? { error: error.message, stack: error.stack }
       : { error };
-    this.log('error', msg, { ...errorData, ...meta });
+    this.writeLog('error', msg, { ...errorData, ...meta });
   }
 
   warn(msg: string, meta?: Record<string, unknown>) {
-    this.log('warn', msg, meta);
+    this.writeLog('warn', msg, meta);
   }
 
   debug(msg: string, meta?: Record<string, unknown>) {
-    this.log('debug', msg, meta);
+    this.writeLog('debug', msg, meta);
   }
 
   // Additional methods for compatibility
   success(msg: string, meta?: Record<string, unknown>) {
-    this.log('info', `✓ ${msg}`, meta);
+    this.writeLog('info', `✓ ${msg}`, meta);
   }
 
-  header(msg: string) {
-    this.log('info', `\n=== ${msg} ===`);
+  header(msg: string, meta?: Record<string, unknown>) {
+    this.writeLog('info', `\n=== ${msg} ===`, meta);
   }
 
   log(msg: string, meta?: Record<string, unknown>) {
@@ -89,8 +89,9 @@ export class Logger {
     this.warn(msg, meta);
   }
 
-  summary(msg: string, meta?: Record<string, unknown>) {
-    this.log('info', `\n📊 ${msg}`, meta);
+  summary(msg: string, details?: Record<string, unknown> | unknown[]) {
+    const meta = Array.isArray(details) ? { items: details } : details;
+    this.writeLog('info', `\n📊 ${msg}`, meta);
   }
 }
 

@@ -1,11 +1,11 @@
 # Multi-stage monorepo build for production
-FROM node:22-alpine AS base
+FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS base
 
 FROM base AS builder
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
-RUN corepack enable && corepack prepare pnpm@10.32.1 --activate
+RUN corepack enable && corepack prepare pnpm@11.1.2 --activate
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY zaplit-com/package.json ./zaplit-com/
@@ -13,7 +13,7 @@ COPY zaplit-org/package.json ./zaplit-org/
 COPY scripts-ts/package.json ./scripts-ts/
 COPY packages ./packages
 
-RUN pnpm install --frozen-lockfile --config.strict-dep-builds=false
+RUN pnpm install --frozen-lockfile
 
 COPY zaplit-com ./zaplit-com
 

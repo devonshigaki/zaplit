@@ -7,3 +7,11 @@ node_modules
 e2e
 docs
 coverage
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!.env.*.example
+!**/.env.example
+!**/.env.*.example

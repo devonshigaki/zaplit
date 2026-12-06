@@ -55,15 +55,13 @@ export default function RootLayout({
       <head>
         <link rel="preconnect" href="https://img.logo.dev" />
         <link rel="dns-prefetch" href="https://img.logo.dev" />
-        <link rel="preconnect" href="https://n8n.zaplit.com" />
-        <link rel="dns-prefetch" href="https://n8n.zaplit.com" />
       </head>
       <body className={`${geistSans.variable} ${geistMono.variable} ${jetbrainsMono.variable} ${playfair.variable} font-sans antialiased`}>
         <SkipLink />
         <ErrorBoundary>
           {children}
         </ErrorBoundary>
-        <Analytics />
+        {process.env.VERCEL === "1" ? <Analytics /> : null}
       </body>
     </html>
   )

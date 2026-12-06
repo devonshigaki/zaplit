@@ -8,8 +8,11 @@ const withBundleAnalyzer = process.env.ANALYZE === 'true'
   ? bundleAnalyzer({ enabled: true })
   : (config) => config;
 
+const isDev = process.env.NODE_ENV === 'development';
+
 const nextConfig = {
   output: 'standalone',
+  transpilePackages: ['@zaplit/utils', '@zaplit/api', '@zaplit/forms'],
   images: {
     unoptimized: false,
     formats: ['image/webp', 'image/avif'],
@@ -21,14 +24,7 @@ const nextConfig = {
       },
     ],
   },
-  
-  // API configuration
-  api: {
-    bodyParser: {
-      sizeLimit: 1024 * 1024, // 1MB in bytes
-    },
-  },
-  
+
   // Optimize bundle size for heavy dependencies
   experimental: {
     optimizePackageImports: [
@@ -52,7 +48,7 @@ const nextConfig = {
           },
           {
             key: 'X-XSS-Protection',
-            value: '1; mode=block',
+            value: '0',
           },
           {
             key: 'Referrer-Policy',
@@ -64,7 +60,7 @@ const nextConfig = {
           },
           {
             key: 'Content-Security-Policy',
-            value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://img.logo.dev; font-src 'self'; connect-src 'self' https://*.sentry.io;",
+            value: `default-src 'self'; script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://img.logo.dev; font-src 'self'; connect-src 'self' https://*.sentry.io; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';`,
           },
           {
             key: 'Permissions-Policy',
@@ -93,12 +89,6 @@ const sentryWebpackPluginOptions = {
 
   // Hides source maps from generated client bundles
   hideSourceMaps: true,
-
-  // Automatically tree-shake Sentry logger statements to reduce bundle size
-  disableLogger: true,
-
-  // Enables automatic instrumentation of Vercel Cron Monitors
-  automaticVercelMonitors: true,
 };
 
 // Compose the configuration - apply Sentry, then bundle analyzer

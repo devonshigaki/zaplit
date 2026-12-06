@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from "react";
 import type { FormType } from './schemas';
+export type { FormType } from './schemas';
 
 export interface FormSubmissionData {
   [key: string]: unknown;
@@ -26,7 +27,7 @@ export interface UseFormSubmissionReturn {
 }
 
 /**
- * Hook for submitting forms to the n8n webhook API
+ * Hook for submitting forms to the Sovereign relay webhook API
  * 
  * @returns Object with submit function, loading state, and error handling
  * 
@@ -84,7 +85,12 @@ export function useFormSubmission(): UseFormSubmissionReturn {
         return { success: false, error: errorMessage };
       }
 
-      return { success: true, id: data.id };
+      const resolvedId = typeof data?.data?.id === "string"
+        ? data.data.id
+        : typeof data?.id === "string"
+        ? data.id
+        : undefined;
+      return { success: true, id: resolvedId };
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : "An unexpected error occurred";
       setError(errorMessage);
@@ -139,7 +145,12 @@ export async function submitFormDirect(
       return { success: false, error: data.error || "Failed to submit form" };
     }
 
-    return { success: true, id: data.id };
+    const resolvedId = typeof data?.data?.id === "string"
+      ? data.data.id
+      : typeof data?.id === "string"
+      ? data.id
+      : undefined;
+    return { success: true, id: resolvedId };
   } catch (err) {
     return { 
       success: false, 

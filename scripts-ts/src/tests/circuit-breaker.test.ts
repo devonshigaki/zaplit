@@ -12,14 +12,10 @@
 import {
   CircuitBreaker,
   CircuitBreakerState,
-  CircuitBreakerError,
   CircuitBreakerOpenError,
   validateCircuitBreakerConfig,
-  createCircuitBreakerConfigFromEnv,
-  DEFAULT_CONFIG,
 } from '../lib/circuit-breaker';
-import { CircuitBreakerRedisClient, RedisClient, RedisResult } from '../lib/redis';
-import { Logger } from '../lib/logger';
+import { RedisClient, RedisResult } from '../lib/redis';
 
 // ============================================
 // MOCK REDIS IMPLEMENTATION
@@ -156,15 +152,46 @@ class MockRedisClient implements RedisClient {
     return list.length;
   }
 
-  async evalsha(sha: string, numKeys: number, ...args: (string | number)[]): Promise<RedisResult> {
-    // Simplified: just increment failures and check threshold
-    const failures = await this.incr(args[0] as string);
-    const threshold = parseInt(args[3] as string, 10);
-    if (failures >= threshold) {
-      await this.set(args[0] as string, 'OPEN');
-      return 'OPENED';
+  async evalsha(_sha: string, numKeys: number, ...args: (string | number)[]): Promise<RedisResult> {
+    if (numKeys === 3) {
+      const [stateKey, failuresKey, lastFailKey, thresholdRaw, nowRaw] = args;
+      const st = (await this.get(String(stateKey))) ?? 'CLOSED';
+      if (st === 'CLOSED') {
+        const failures = await this.incr(String(failuresKey));
+        if (failures >= Number(thresholdRaw)) {
+          await this.set(String(stateKey), 'OPEN');
+          await this.set(String(lastFailKey), String(nowRaw));
+          return 'OPENED';
+        }
+        return 'CLOSED';
+      }
+      return st;
     }
-    return 'CLOSED';
+    if (numKeys === 4) {
+      const [stateKey, lastFailKey, halfOpenKey, successKey, nowRaw, recTimeoutRaw, halfMaxRaw] = args;
+      const st = (await this.get(String(stateKey))) ?? 'CLOSED';
+      if (st === 'CLOSED') return ['ALLOW', 'CLOSED', '0'];
+      if (st === 'OPEN') {
+        const lf = Number((await this.get(String(lastFailKey))) ?? '0');
+        const elapsed = Number(nowRaw) - lf;
+        if (elapsed >= Number(recTimeoutRaw)) {
+          await this.set(String(stateKey), 'HALF_OPEN');
+          await this.set(String(halfOpenKey), '1');
+          await this.set(String(successKey), '0');
+          return ['ALLOW_PROBE', 'HALF_OPEN', '1'];
+        }
+        return ['DENY_OPEN', 'OPEN', String(Number(recTimeoutRaw) - elapsed)];
+      }
+      if (st === 'HALF_OPEN') {
+        const cnt = Number((await this.get(String(halfOpenKey))) ?? '0');
+        if (cnt >= Number(halfMaxRaw)) return ['DENY_HALF', 'HALF_OPEN', '0'];
+        const next = cnt + 1;
+        await this.set(String(halfOpenKey), String(next));
+        return ['ALLOW_PROBE', 'HALF_OPEN', String(next)];
+      }
+      return ['ALLOW', 'CLOSED', '0'];
+    }
+    return 'OK';
   }
 
   async script(command: 'LOAD', script: string): Promise<string> {

@@ -1,67 +1,56 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-// Allowed origins
+// Allowed origins (strictly scoped to zaplit.com; localhost only in non-production)
 const allowedOrigins = [
   "https://zaplit.com",
   "https://www.zaplit.com",
-  "https://zaplit-org.vercel.app", // Production domain for zaplit-org
-  "http://localhost:3000", // Development
+  ...(process.env.NODE_ENV !== "production" ? ["http://localhost:3000"] : []),
 ];
 
 // Request ID header name
 const REQUEST_ID_HEADER = "x-request-id";
+const SAFE_REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
 
-/**
- * Add request ID to request/response for request tracking
- */
-function addRequestId(request: NextRequest): NextResponse {
-  const requestId = request.headers.get(REQUEST_ID_HEADER) || crypto.randomUUID();
-  const response = NextResponse.next();
+function resolveSafeRequestId(request: NextRequest): string {
+  const raw = request.headers.get(REQUEST_ID_HEADER)?.trim() || "";
+  return SAFE_REQUEST_ID_RE.test(raw) ? raw : crypto.randomUUID();
+}
+
+function forwardRequestId(request: NextRequest, requestId: string): NextResponse {
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set(REQUEST_ID_HEADER, requestId);
+  const response = NextResponse.next({
+    request: { headers: requestHeaders },
+  });
   response.headers.set(REQUEST_ID_HEADER, requestId);
   return response;
 }
 
-/**
- * Next.js Middleware
- * 
- * Handles:
- * - CORS headers for API routes
- * - Request ID generation and propagation
- * - Preflight request handling
- */
 export function middleware(request: NextRequest) {
   const origin = request.headers.get("origin");
-  
-  // Add request ID to the request/response
-  const response = addRequestId(request);
-  
-  // Handle preflight requests
+  const isAllowed = Boolean(origin && allowedOrigins.includes(origin));
+  const requestId = resolveSafeRequestId(request);
+
   if (request.method === "OPTIONS") {
     const preflightResponse = new NextResponse(null, { status: 204 });
-    
-    // Copy request ID to preflight response
-    const requestId = response.headers.get(REQUEST_ID_HEADER);
-    if (requestId) {
-      preflightResponse.headers.set(REQUEST_ID_HEADER, requestId);
-    }
-    
-    if (origin && allowedOrigins.includes(origin)) {
+    preflightResponse.headers.set(REQUEST_ID_HEADER, requestId);
+    preflightResponse.headers.set("Vary", "Origin");
+    if (isAllowed && origin) {
       preflightResponse.headers.set("Access-Control-Allow-Origin", origin);
       preflightResponse.headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-      preflightResponse.headers.set("Access-Control-Allow-Headers", "Content-Type, X-Webhook-Secret");
+      preflightResponse.headers.set("Access-Control-Allow-Headers", "Content-Type");
       preflightResponse.headers.set("Access-Control-Max-Age", "86400");
     }
-    
     return preflightResponse;
   }
-  
-  // For actual requests, copy CORS headers to the response
-  if (origin && allowedOrigins.includes(origin)) {
+
+  const response = forwardRequestId(request, requestId);
+  response.headers.set("Vary", "Origin");
+  if (isAllowed && origin) {
     response.headers.set("Access-Control-Allow-Origin", origin);
-    response.headers.set("Access-Control-Allow-Credentials", "true");
   }
-  
+
   return response;
 }
 

@@ -85,7 +85,12 @@ export function useFormSubmission(): UseFormSubmissionReturn {
         return { success: false, error: errorMessage };
       }
 
-      return { success: true, id: data.id };
+      const resolvedId = typeof data?.data?.id === "string"
+        ? data.data.id
+        : typeof data?.id === "string"
+        ? data.id
+        : undefined;
+      return { success: true, id: resolvedId };
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : "An unexpected error occurred";
       setError(errorMessage);
@@ -140,7 +145,12 @@ export async function submitFormDirect(
       return { success: false, error: data.error || "Failed to submit form" };
     }
 
-    return { success: true, id: data.id };
+    const resolvedId = typeof data?.data?.id === "string"
+      ? data.data.id
+      : typeof data?.id === "string"
+      ? data.id
+      : undefined;
+    return { success: true, id: resolvedId };
   } catch (err) {
     return { 
       success: false, 

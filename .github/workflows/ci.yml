@@ -11,8 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: '20'
-  PNPM_VERSION: '9'
+  NODE_VERSION: '22'
+  PNPM_VERSION: '11'
 
 jobs:
   # Detect which apps/files changed
@@ -34,14 +34,19 @@ jobs:
           filters: |
             zaplit-com:
               - 'zaplit-com/**'
+              - 'packages/**'
               - 'package.json'
+              - 'pnpm-workspace.yaml'
               - 'pnpm-lock.yaml'
             zaplit-org:
               - 'zaplit-org/**'
+              - 'packages/**'
               - 'package.json'
+              - 'pnpm-workspace.yaml'
               - 'pnpm-lock.yaml'
             shared:
               - '.github/workflows/**'
+              - 'scripts-ts/**'
               - '*.config.*'
               - 'tsconfig*.json'
 

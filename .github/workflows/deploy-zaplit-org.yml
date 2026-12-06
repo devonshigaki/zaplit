@@ -2,10 +2,12 @@ name: Deploy zaplit-org
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
     paths:
       - 'zaplit-org/**'
+      - 'packages/**'
       - 'package.json'
+      - 'pnpm-workspace.yaml'
       - 'pnpm-lock.yaml'
       - '.github/workflows/deploy-zaplit-org.yml'
   workflow_dispatch:
@@ -20,8 +22,8 @@ on:
           - staging
 
 env:
-  NODE_VERSION: '20'
-  PNPM_VERSION: '9'
+  NODE_VERSION: '22'
+  PNPM_VERSION: '11'
   APP_NAME: zaplit-org
   GCP_REGION: us-central1
 
@@ -96,7 +98,7 @@ jobs:
             -t $IMAGE_NAME:$IMAGE_TAG \
             -t $IMAGE_NAME:latest \
             -f zaplit-org/Dockerfile \
-            zaplit-org/
+            .
           
           docker push $IMAGE_NAME:$IMAGE_TAG
           docker push $IMAGE_NAME:latest
@@ -121,8 +123,7 @@ jobs:
             --cpu 1 \
             --concurrency 80 \
             --timeout 300 \
-            --set-env-vars "NODE_ENV=production" \
-            --set-env-vars "NEXT_TELEMETRY_DISABLED=1"
+            --update-env-vars "NODE_ENV=production,NEXT_TELEMETRY_DISABLED=1,SOVEREIGN_AGENT_FORM_URL=https://agents.zaplit.com/webhooks/forms/zaplit-inc,SOVEREIGN_AGENT_FEED_URL=https://agents.zaplit.com"
 
           URL=$(gcloud run services describe ${{ env.APP_NAME }} \
             --region ${{ env.GCP_REGION }} \

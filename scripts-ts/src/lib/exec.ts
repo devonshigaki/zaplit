@@ -65,15 +65,9 @@ export interface ExecOptions extends ExecaOptions {
  */
 export class CommandExecutor {
   private defaultOptions: ExecOptions;
-  private logger?: Logger;
 
-  constructor();
-  constructor(options: ExecOptions);
-  constructor(logger: Logger);
   constructor(arg?: ExecOptions | Logger) {
     if (arg && 'info' in arg && typeof arg.info === 'function') {
-      // It's a Logger instance
-      this.logger = arg as Logger;
       this.defaultOptions = {};
     } else {
       this.defaultOptions = (arg as ExecOptions) || {};

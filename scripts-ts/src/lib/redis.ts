@@ -432,8 +432,11 @@ export class CircuitBreakerRedisClient {
    */
   async evalsha(sha: string, numKeys: number, ...args: (string | number)[]): Promise<RedisResult> {
     try {
-      this.logDebug('EVALSHA', { sha, numKeys, args: args.length });
-      return await this.client.evalsha(sha, numKeys, ...args);
+      const prefixedArgs = args.map((arg, idx) =>
+        idx < numKeys && typeof arg === 'string' ? this.prefixKey(arg) : arg
+      );
+      this.logDebug('EVALSHA', { sha, numKeys, args: prefixedArgs.length });
+      return await this.client.evalsha(sha, numKeys, ...prefixedArgs);
     } catch (error) {
       this.handleError('EVALSHA', error);
     }

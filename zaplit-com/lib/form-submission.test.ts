@@ -115,6 +115,22 @@ describe('submitFormDirect', () => {
     expect(result.id).toBe('consult-123')
   })
 
+  it('should unwrap nested createSuccessResponse { data: { id } } envelope', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        success: true,
+        timestamp: '2026-12-04T00:00:00.000Z',
+        data: { message: 'Form submitted successfully', id: 'nested-uuid-999', status: 'delivered' },
+      }),
+    })
+
+    const result = await submitFormDirect(validPayload)
+
+    expect(result.success).toBe(true)
+    expect(result.id).toBe('nested-uuid-999')
+  })
+
   it('should handle newsletter form type', async () => {
     const newsletterPayload: FormSubmissionPayload = {
       formType: 'newsletter',

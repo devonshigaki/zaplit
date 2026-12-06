@@ -117,14 +117,34 @@ resource "google_cloud_run_service" "zaplit_com" {
           value = "1.0.0"
         }
 
+        env {
+          name  = "SOVEREIGN_AGENT_FORM_URL"
+          value = "https://agents.zaplit.com/webhooks/forms/zaplit-inc"
+        }
+
+        env {
+          name  = "SOVEREIGN_AGENT_FEED_URL"
+          value = "https://agents.zaplit.com"
+        }
+
+        env {
+          name = "FORMS_WEBHOOK_SECRET"
+          value_from {
+            secret_key_ref {
+              name = "forms-webhook-secret"
+              key  = "latest"
+            }
+          }
+        }
+
         ports {
-          container_port = 3000
+          container_port = 8080
         }
 
         startup_probe {
           http_get {
             path = "/api/health"
-            port = 3000
+            port = 8080
           }
           initial_delay_seconds = 0
           period_seconds        = 3
@@ -135,7 +155,7 @@ resource "google_cloud_run_service" "zaplit_com" {
         liveness_probe {
           http_get {
             path = "/api/health"
-            port = 3000
+            port = 8080
           }
           period_seconds    = 10
           failure_threshold = 3
@@ -199,14 +219,34 @@ resource "google_cloud_run_service" "zaplit_org" {
           value = "1.0.0"
         }
 
+        env {
+          name  = "SOVEREIGN_AGENT_FORM_URL"
+          value = "https://agents.zaplit.com/webhooks/forms/zaplit-inc"
+        }
+
+        env {
+          name  = "SOVEREIGN_AGENT_FEED_URL"
+          value = "https://agents.zaplit.com"
+        }
+
+        env {
+          name = "FORMS_WEBHOOK_SECRET"
+          value_from {
+            secret_key_ref {
+              name = "forms-webhook-secret"
+              key  = "latest"
+            }
+          }
+        }
+
         ports {
-          container_port = 3000
+          container_port = 8080
         }
 
         startup_probe {
           http_get {
             path = "/api/health"
-            port = 3000
+            port = 8080
           }
           initial_delay_seconds = 0
           period_seconds        = 3

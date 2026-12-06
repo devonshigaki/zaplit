@@ -8,10 +8,8 @@ root_allow_dirs:
   - "zaplit-org"
   - "packages"
   - "scripts-ts"
-  - "workflows"
   - "runbooks"
   - "monitoring"
-  - "security-implementation"
   - "gcp-deployment"
   - "examples"
 exclude:

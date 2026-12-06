@@ -24,21 +24,12 @@
       }
     ]
   },
-  "description": "Comprehensive monitoring dashboard for n8n parallel workflow v4 performance including latency percentiles, parallel branch timing, error rates, and throughput comparison",
+  "description": "Comprehensive monitoring dashboard for Sovereign parallel webhook performance including latency percentiles, branch timing, error rates, and throughput comparison",
   "editable": true,
   "gnetId": null,
   "graphTooltip": 1,
   "id": null,
   "links": [
-    {
-      "icon": "external link",
-      "tags": [],
-      "targetBlank": true,
-      "title": "v4 Workflow JSON",
-      "tooltip": "View workflow definition",
-      "type": "link",
-      "url": "/n8n-workflow-v4-parallel.json"
-    },
     {
       "icon": "doc",
       "tags": [],

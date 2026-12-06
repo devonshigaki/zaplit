@@ -1,5 +1,9 @@
 import { cache } from "react";
 
+if (typeof window !== "undefined") {
+  throw new Error("zaplit-com/lib/blog-posts is a server-only module");
+}
+
 export type ZaplitPost = {
   slug: string;
   title: string;
@@ -33,6 +37,64 @@ export function sanitizeAgentMediaPath(raw: unknown): string | undefined {
   return /^\/media\/[0-9a-f]{64}\.png$/.test(trimmed) ? trimmed : undefined;
 }
 
+export function sanitizeSafeHref(raw: unknown): string {
+  if (typeof raw !== "string") return "#";
+  const trimmed = raw.trim();
+  if (!trimmed) return "#";
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:" || parsed.protocol === "mailto:") {
+      return parsed.toString();
+    }
+  } catch {
+    return "#";
+  }
+  return "#";
+}
+
+interface AgentInlineChild {
+  type?: string;
+  text?: string;
+  url?: string;
+  children?: AgentInlineChild[];
+}
+
+interface AgentBlock {
+  type?: string;
+  text?: string;
+  format?: string;
+  language?: string;
+  level?: number;
+  children?: AgentInlineChild[];
+}
+
+interface AgentFeedPost {
+  slug?: string;
+  title?: string;
+  excerpt?: string;
+  published_at?: string;
+  blocks_json?: unknown;
+  cover_image_url?: unknown;
+  upstream_xyz_url?: unknown;
+}
+
+function renderInlineChildren(children?: AgentInlineChild[], fallbackText?: string): string {
+  if (!Array.isArray(children) || children.length === 0) return String(fallbackText || "");
+  return children
+    .map((c) => {
+      if (c?.type === "link" && typeof c?.url === "string") {
+        const label = Array.isArray(c?.children)
+          ? c.children.map((x) => String(x?.text || "")).join("")
+          : String(c?.text || c.url);
+        const safe = sanitizeSafeHref(c.url);
+        return safe === "#" ? label : `[${label}](${safe})`;
+      }
+      return String(c?.text || "");
+    })
+    .join("");
+}
+
 function blocksJsonToMarkdown(raw: unknown): string {
   let parsed: unknown = [];
   try {
@@ -41,22 +103,29 @@ function blocksJsonToMarkdown(raw: unknown): string {
     parsed = [];
   }
   if (!Array.isArray(parsed)) return "";
-  return parsed
-    .map((b: any) => {
+  return (parsed as AgentBlock[])
+    .map((b) => {
       if (b?.type === "list" && Array.isArray(b?.children)) {
+        const ordered = b?.format === "ordered";
         return b.children
-          .map((item: any) => {
-            const itemTxt = Array.isArray(item?.children)
-              ? item.children.map((c: any) => String(c?.text || "")).join("")
-              : String(item?.text || "");
-            return itemTxt ? `- ${itemTxt}` : "";
+          .map((item, idx: number) => {
+            const itemTxt = renderInlineChildren(item?.children, item?.text);
+            return itemTxt ? (ordered ? `${idx + 1}. ${itemTxt}` : `- ${itemTxt}`) : "";
           })
           .filter((line: string) => line.length > 0)
           .join("\n");
       }
-      const text = Array.isArray(b?.children)
-        ? b.children.map((c: any) => String(c?.text || "")).join("")
-        : String(b?.text || "");
+      const text = renderInlineChildren(b?.children, b?.text);
+      if (b?.type === "code") {
+        const lang = typeof b?.language === "string" ? b.language : "";
+        return `\`\`\`${lang}\n${text}\n\`\`\``;
+      }
+      if (b?.type === "quote") {
+        return text
+          .split("\n")
+          .map((l) => `> ${l}`)
+          .join("\n");
+      }
       if (b?.type === "heading") {
         const lvl = Number(b?.level) === 3 ? "###" : "##";
         return `${lvl} ${text}`;
@@ -102,9 +171,91 @@ async function readBoundedResponseText(res: Response, maxBytes: number): Promise
   return new TextDecoder("utf-8").decode(merged);
 }
 
+const BLOCKED_HOST_PREFIXES = [
+  "10.",
+  "192.168.",
+  "169.254.",
+  "0.",
+  "192.0.0.",
+  "192.0.2.",
+  "198.51.100.",
+  "203.0.113.",
+  "::",
+  "::ffff:",
+  "[::",
+  "64:ff9b:",
+  "[64:ff9b:",
+  "[fc",
+  "[fd",
+  "[fe8",
+  "[fe9",
+  "[fea",
+  "[feb",
+  "[fec",
+  "[fed",
+  "[fee",
+  "[fef",
+  "[ff",
+  "[100:",
+  "[2001:0:",
+  "[2001::",
+  "[2001:db8:",
+  "[2002:",
+  "[3fff:",
+  "[5f00:",
+] as const;
+
+export function isAllowedRelayUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+    const imdsHost = ["metadata", "google", "internal"].join(".");
+    if (!host || host === "169.254.169.254" || host === imdsHost || host.endsWith(".internal")) {
+      return false;
+    }
+    const isLoopback = host === "localhost" || host === "::1" || host === "[::1]" || host.startsWith("127.");
+    const isPrivateIp =
+      host === "::" ||
+      BLOCKED_HOST_PREFIXES.some((prefix) => host.startsWith(prefix)) ||
+      /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+      /^198\.1[89]\./.test(host) ||
+      /^(22[4-9]|23\d|24\d|25[0-5])\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+    if (parsed.protocol === "http:") {
+      if (host === "sovereign-agent.sovereign-system.svc.cluster.local") {
+        return true;
+      }
+      return process.env.NODE_ENV !== "production" && isLoopback;
+    }
+    if (parsed.protocol === "https:") {
+      if (isLoopback || isPrivateIp) return false;
+      const allowlistRaw = process.env.SOVEREIGN_AGENT_ALLOWED_HOSTS?.trim();
+      if (allowlistRaw) {
+        return allowlistRaw
+          .split(",")
+          .map((h) => h.trim().toLowerCase().replace(/\.$/, ""))
+          .filter(Boolean)
+          .includes(host);
+      }
+      const matchesBase = (base: string) => host === base || host.endsWith(`.${base}`);
+      return (
+        matchesBase("zaplit.com") ||
+        matchesBase("zaplit.org") ||
+        matchesBase("shigaki.org") ||
+        host === "sovereign-agent.sovereign-system.svc.cluster.local"
+      );
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export const getAllZaplitPosts = cache(async (): Promise<ZaplitPost[]> => {
   const base = process.env.SOVEREIGN_AGENT_FEED_URL?.trim();
-  if (!base) return posts;
+  if (!base || !isAllowedRelayUrl(base)) return posts;
   try {
     const res = await fetch(`${base.replace(/\/$/, "")}/public/v1/posts/zaplit-inc`, {
       next: { revalidate: 60 },
@@ -115,9 +266,9 @@ export const getAllZaplitPosts = cache(async (): Promise<ZaplitPost[]> => {
     const rawText = await readBoundedResponseText(res, MAX_AGENT_FEED_BYTES);
     if (rawText === null) return posts;
     const data = JSON.parse(rawText);
-    const list = Array.isArray(data?.posts) ? data.posts : [];
+    const list: AgentFeedPost[] = Array.isArray(data?.posts) ? data.posts : [];
     const live: ZaplitPost[] = list
-      .map((p: any) => {
+      .map((p): ZaplitPost | null => {
         const slug = sanitizeAgentSlug(p?.slug);
         if (!slug) return null;
         return {
@@ -132,7 +283,7 @@ export const getAllZaplitPosts = cache(async (): Promise<ZaplitPost[]> => {
           upstreamXyzUrl: sanitizeXyzUrl(p.upstream_xyz_url),
         };
       })
-      .filter((p: ZaplitPost | null): p is ZaplitPost => p !== null);
+      .filter((p): p is ZaplitPost => p !== null);
     const seen = new Set(live.map((p) => p.slug));
     return [...live, ...posts.filter((p) => !seen.has(p.slug))];
   } catch {

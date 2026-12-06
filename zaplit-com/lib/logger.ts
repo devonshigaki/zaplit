@@ -18,8 +18,8 @@
  * 
  * @example
  * // Component-specific logger
- * const n8nLogger = logger.child({ component: 'n8n-webhook' });
- * n8nLogger.info('Webhook sent successfully');
+ * const formLogger = logger.child({ component: 'sovereign-form' });
+ * formLogger.info('Webhook sent successfully');
  */
 
 import pino from 'pino';
@@ -80,65 +80,25 @@ const logger = pino({
 });
 
 /**
- * Request-scoped logger context
- * 
- * Use this to create loggers that automatically include request context
+ * Request-scoped logger context helper.
+ * Never stores mutable module-global state across concurrent requests.
  */
-let requestContext: { requestId?: string; [key: string]: unknown } = {};
+const SAFE_REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
 
-/**
- * Set request context for the current execution
- * 
- * @internal
- */
-export function setRequestContext(context: { requestId?: string; [key: string]: unknown }): void {
-  requestContext = context;
+export function sanitizeRequestId(raw: string | null | undefined): string {
+  const trimmed = raw?.trim() || '';
+  return SAFE_REQUEST_ID_RE.test(trimmed) ? trimmed : crypto.randomUUID();
 }
 
-/**
- * Clear request context
- * 
- * @internal
- */
-export function clearRequestContext(): void {
-  requestContext = {};
-}
-
-/**
- * Get logger with request context
- * 
- * Automatically includes requestId and other context from the current request
- * 
- * @param request - Optional NextRequest to extract context from
- * @example
- * const log = getLoggerWithContext(request);
- * log.info('Processing form submission'); // Includes requestId automatically
- */
 export function getLoggerWithContext(request?: { headers?: Headers }): pino.Logger {
-  const context: Record<string, unknown> = { ...requestContext };
-  
   if (request?.headers) {
-    context.requestId = request.headers.get('x-request-id') || crypto.randomUUID();
-  }
-  
-  if (context.requestId) {
-    return logger.child(context);
+    return logger.child({ requestId: sanitizeRequestId(request.headers.get('x-request-id')) });
   }
   return logger;
 }
 
-/**
- * Create a component-specific logger
- * 
- * @param component - Component name (e.g., 'n8n-webhook', 'rate-limiter')
- * @returns Logger with component context
- * 
- * @example
- * const n8nLogger = createComponentLogger('n8n-webhook');
- * n8nLogger.info('Sending webhook');
- */
 export function createComponentLogger(component: string): pino.Logger {
-  return logger.child({ component, ...requestContext });
+  return logger.child({ component });
 }
 
 export { logger };

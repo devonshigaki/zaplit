@@ -15,8 +15,8 @@ permissions:
   actions: read
 
 env:
-  NODE_VERSION: '20'
-  PNPM_VERSION: '9'
+  NODE_VERSION: '22'
+  PNPM_VERSION: '11'
 
 jobs:
   # Secret detection
@@ -30,7 +30,7 @@ jobs:
           fetch-depth: 0
       
       - name: Detect secrets
-        uses: trufflesecurity/trufflehog@main
+        uses: trufflesecurity/trufflehog@v3.90.8
         with:
           path: ./
           base: ${{ github.event.repository.default_branch }}
@@ -111,14 +111,15 @@ jobs:
       - name: Build Docker image
         uses: docker/build-push-action@v5
         with:
-          context: ./zaplit-${{ matrix.app }}
+          context: .
+          file: ./zaplit-${{ matrix.app }}/Dockerfile
           load: true
           tags: zaplit-${{ matrix.app }}:scan
           cache-from: type=gha
           cache-to: type=gha,mode=max
       
       - name: Scan with Trivy
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@0.30.0
         with:
           image-ref: zaplit-${{ matrix.app }}:scan
           format: 'sarif'

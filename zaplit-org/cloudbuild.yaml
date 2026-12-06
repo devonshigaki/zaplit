@@ -3,26 +3,28 @@
 
 steps:
   # Step 1: Install pnpm and dependencies
-  - name: 'node:20-slim'
+  - name: 'node:22-slim'
     entrypoint: 'bash'
     args:
       - '-c'
       - |
-        npm install -g pnpm@10.32.1
+        npm install -g pnpm@11.1.2
         pnpm install --frozen-lockfile
-        pnpm lint:org || true
-        pnpm typecheck:org || true
+        pnpm lint:org
+        pnpm typecheck:org
     id: 'install-and-test'
 
-  # Step 2: Build container image
+  # Step 2: Build container image from monorepo root context
   - name: 'gcr.io/cloud-builders/docker'
     args:
       - 'build'
+      - '-f'
+      - './zaplit-org/Dockerfile'
       - '-t'
       - 'gcr.io/$PROJECT_ID/zaplit-org:$COMMIT_SHA'
       - '-t'
       - 'gcr.io/$PROJECT_ID/zaplit-org:latest'
-      - './zaplit-org'
+      - '.'
     id: 'build-image'
 
   # Step 3: Push to Container Registry
@@ -43,8 +45,8 @@ steps:
           --region=us-central1 \
           --platform=managed \
           --allow-unauthenticated \
-          --set-secrets=TWENTY_API_KEY=twenty-api-key:latest,N8N_WEBHOOK_SECRET=n8n-webhook-secret:latest,APP_SECRET=app-secret:latest,SENTRY_DSN=sentry-dsn:latest,IP_HASH_SALT=ip-hash-salt:latest \
-          --set-env-vars=NODE_ENV=production,NEXT_PUBLIC_SITE_URL=https://zaplit.org,SERVICE_NAME=zaplit-org \
+          --set-secrets=APP_SECRET=app-secret:latest,FORMS_WEBHOOK_SECRET=forms-webhook-secret:latest,SENTRY_DSN=sentry-dsn:latest,IP_HASH_SALT=ip-hash-salt:latest \
+          --set-env-vars=NODE_ENV=production,NEXT_PUBLIC_SITE_URL=https://zaplit.org,SERVICE_NAME=zaplit-org,SOVEREIGN_AGENT_FORM_URL=https://agents.zaplit.com/webhooks/forms/zaplit-inc,SOVEREIGN_AGENT_FEED_URL=https://agents.zaplit.com \
           --memory=1Gi \
           --cpu=1 \
           --concurrency=1000 \
@@ -72,4 +74,4 @@ timeout: 900s
 
 images:
   - 'gcr.io/$PROJECT_ID/zaplit-org:$COMMIT_SHA'
-  - 'gcr/$PROJECT_ID/zaplit-org:latest'
+  - 'gcr.io/$PROJECT_ID/zaplit-org:latest'

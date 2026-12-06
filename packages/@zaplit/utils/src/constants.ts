@@ -37,6 +37,26 @@ export const RATE_LIMITS = {
   
   /** Retry-After header value in seconds */
   RETRY_AFTER_SECONDS: 60,
+
+  /** Key prefix for form submissions */
+  SUBMIT_FORM_KEY_PREFIX: 'submit',
+} as const;
+
+/**
+ * Redis configuration
+ */
+export const REDIS_CONFIG = {
+  /** Default connection timeout in milliseconds */
+  CONNECT_TIMEOUT_MS: 5000,
+
+  /** Maximum retries per request */
+  MAX_RETRIES: 3,
+
+  /** Retry delay base in milliseconds */
+  RETRY_DELAY_MS: 50,
+
+  /** Maximum retry delay in milliseconds */
+  MAX_RETRY_DELAY_MS: 2000,
 } as const;
 
 /**
@@ -57,8 +77,8 @@ export const RETRY_CONFIG = {
  * External API timeouts
  */
 export const API_TIMEOUTS = {
-  /** n8n webhook timeout in milliseconds (10 seconds) */
-  N8N_WEBHOOK_MS: 10000,
+  /** Sovereign agent form webhook timeout in milliseconds (10 seconds) */
+  WEBHOOK_TIMEOUT_MS: 10000,
   
   /** General API call timeout */
   DEFAULT_API_MS: 30000,

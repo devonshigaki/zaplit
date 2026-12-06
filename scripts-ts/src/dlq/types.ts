@@ -196,7 +196,7 @@ export interface DlqQueryFilters {
 
 export interface RetryProcessorConfig {
   databaseUrl: string;
-  n8nWebhookUrl: string;
+  sovereignRelayUrl: string;
   batchSize: number;
   pollIntervalMs: number;
   maxProcessingTimeMs: number;
