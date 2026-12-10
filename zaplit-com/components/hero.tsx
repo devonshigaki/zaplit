@@ -50,7 +50,7 @@ export function Hero() {
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-success"></span>
               </span>
-              <span className="text-muted-foreground">Boutique agent builds</span>
+              <span className="text-muted-foreground">Self-hostable · FreshProtocol backed</span>
             </div>
 
             <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-serif italic leading-[1.1] tracking-tight text-balance">
@@ -58,18 +58,18 @@ export function Hero() {
             </h1>
 
             <p className="text-lg text-muted-foreground max-w-lg leading-relaxed">
-              Pre-built AI agent teams with white-glove deployment. They can&apos;t delete your database or send unauthorized emails. <span className="text-foreground font-medium">Ever.</span>
+              Isolated Rust AI agent enclaves backed by FreshProtocol (AUTH → DID → DB → HASH). Fail-closed draft staging, 7 daily HITL reports, and zero unauthorized external sends. <span className="text-foreground font-medium">Ever.</span>
             </p>
 
             <div className="flex flex-col sm:flex-row gap-4">
               <Button size="lg" className="group" asChild>
-                <a href="#plans">
-                  Configure Your Team
+                <a href="https://app.zaplit.com">
+                  Open Control Plane
                   <ArrowRight className="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform" />
                 </a>
               </Button>
               <Button size="lg" variant="outline" asChild>
-                <a href="#calculator">Calculate Savings</a>
+                <a href="#plans">Configure Your Team</a>
               </Button>
             </div>
 
@@ -77,15 +77,15 @@ export function Hero() {
             <div className="flex flex-wrap items-center gap-4 sm:gap-6 pt-4 text-xs sm:text-sm text-muted-foreground">
               <div className="flex items-center gap-2">
                 <Shield className="w-4 h-4" />
-                <span>SOC2 Ready</span>
+                <span>Per-Entity Enclaves</span>
               </div>
               <div className="flex items-center gap-2">
                 <Lock className="w-4 h-4" />
-                <span>GDPR Compliant</span>
+                <span>Fail-Closed Outbound</span>
               </div>
               <div className="flex items-center gap-2">
                 <FileCheck className="w-4 h-4" />
-                <span>Open Source</span>
+                <span>Self-Hostable Rust</span>
               </div>
             </div>
           </div>

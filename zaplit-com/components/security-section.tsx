@@ -5,32 +5,32 @@ import { Database, Mail, Shield, AlertTriangle, Power, CheckCircle2, XCircle, Cl
 const securityFeatures = [
   {
     icon: Database,
-    title: "Database Protection",
-    description: "Agents operate in sandboxed containers with strict RBAC. Read-only access prevents accidental deletions or modifications.",
+    title: "Enclave & Protocol Isolation",
+    description: "Every entity runs with its own SQLite/libSQL cell, did:key identity, and atomic Substrate anchor intents—never silently final without a block hash.",
     examples: [
-      { text: "Cannot execute DROP commands", blocked: true },
-      { text: "Cannot delete production records", blocked: true },
-      { text: "Query market analysis data", blocked: false },
+      { text: "Cross-entity DB & token access", blocked: true },
+      { text: "Silent unanchored state finality", blocked: true },
+      { text: "Per-user encrypted cell & anchor", blocked: false },
     ],
   },
   {
     icon: Mail,
-    title: "Communication Guards",
-    description: "Draft-only mode for emails and messages. Bulk sends require explicit human approval. All outbound communication is logged and auditable.",
+    title: "Fail-Closed Outbound Lock",
+    description: "Outreach drafts stage strictly as READY_FOR_REVIEW. External nurture sends stay locked by default until human review and domain auth pass.",
     examples: [
-      { text: "Send to >100 recipients", blocked: true },
-      { text: "Access external addresses outside CRM", blocked: true },
-      { text: "Draft campaign email", blocked: false },
+      { text: "Unsupervised external email send", blocked: true },
+      { text: "Auto-sync inbox spam to Apollo", blocked: true },
+      { text: "Stage READY_FOR_REVIEW drafts", blocked: false },
     ],
   },
   {
     icon: Shield,
-    title: "Instruction Firewall",
-    description: "Agents cannot instruct employees to perform tasks outside predefined workflows. Prevents social engineering.",
+    title: "7 Daily HITL Reports",
+    description: "Secretary collects Lead, Social, Tasks, Server/GPU/Chain, Email, Financial/Legal, and Activity Ledger reports with SHA-256 evidence hashes.",
     examples: [
-      { text: "Request employee credentials", blocked: true },
-      { text: "Bypass approval workflows", blocked: true },
-      { text: "Escalate within defined rules", blocked: false },
+      { text: "Raw PII leaks to external LLMs", blocked: true },
+      { text: "Bypass human task approval", blocked: true },
+      { text: "Deliver SHA-256 verified digests", blocked: false },
     ],
   },
 ]

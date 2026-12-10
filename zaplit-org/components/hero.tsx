@@ -58,13 +58,13 @@ export function Hero() {
             </h1>
 
             <p className="text-lg text-muted-foreground max-w-lg leading-relaxed">
-              AI agents that handle donor communications, grant applications, and program coordination—so you can focus on your mission. <span className="text-foreground font-medium">Secure, affordable, and designed for good.</span>
+              Isolated AI agent teams for donor stewardship, grant research, and program coordination—with fail-closed draft approvals, FreshProtocol audit trails, and self-hostable deployment.
             </p>
 
             <div className="flex flex-col sm:flex-row gap-4">
               <Button size="lg" className="group" asChild>
-                <a href="#plans">
-                  Explore Nonprofit Solutions
+                <a href="https://app.zaplit.com">
+                  Open Control Plane
                   <ArrowRight className="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform" />
                 </a>
               </Button>
