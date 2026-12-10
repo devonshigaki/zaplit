@@ -132,7 +132,7 @@ jobs:
             --cpu 1 \
             --concurrency 80 \
             --timeout 300 \
-            --update-env-vars "NODE_ENV=production,NEXT_TELEMETRY_DISABLED=1,SOVEREIGN_AGENT_FORM_URL=https://agents.zaplit.com/webhooks/forms/zaplit-inc,SOVEREIGN_AGENT_FEED_URL=https://agents.zaplit.com" \
+            --update-env-vars "NODE_ENV=production,NEXT_TELEMETRY_DISABLED=1,SOVEREIGN_AGENT_FORM_URL=https://zaplit.com/webhooks/forms/zaplit-inc,SOVEREIGN_AGENT_FEED_URL=https://zaplit.com" \
             --tag ${{ github.event.inputs.environment || 'prod' }} \
             --no-traffic  # Deploy without traffic first
 

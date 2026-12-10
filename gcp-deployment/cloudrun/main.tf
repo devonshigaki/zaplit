@@ -119,12 +119,12 @@ resource "google_cloud_run_service" "zaplit_com" {
 
         env {
           name  = "SOVEREIGN_AGENT_FORM_URL"
-          value = "https://agents.zaplit.com/webhooks/forms/zaplit-inc"
+          value = "https://zaplit.com/webhooks/forms/zaplit-inc"
         }
 
         env {
           name  = "SOVEREIGN_AGENT_FEED_URL"
-          value = "https://agents.zaplit.com"
+          value = "https://zaplit.com"
         }
 
         env {
@@ -221,12 +221,12 @@ resource "google_cloud_run_service" "zaplit_org" {
 
         env {
           name  = "SOVEREIGN_AGENT_FORM_URL"
-          value = "https://agents.zaplit.com/webhooks/forms/zaplit-inc"
+          value = "https://zaplit.com/webhooks/forms/zaplit-inc"
         }
 
         env {
           name  = "SOVEREIGN_AGENT_FEED_URL"
-          value = "https://agents.zaplit.com"
+          value = "https://zaplit.com"
         }
 
         env {

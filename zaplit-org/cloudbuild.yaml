@@ -46,7 +46,7 @@ steps:
           --platform=managed \
           --allow-unauthenticated \
           --set-secrets=APP_SECRET=app-secret:latest,FORMS_WEBHOOK_SECRET=forms-webhook-secret:latest,SENTRY_DSN=sentry-dsn:latest,IP_HASH_SALT=ip-hash-salt:latest \
-          --set-env-vars=NODE_ENV=production,NEXT_PUBLIC_SITE_URL=https://zaplit.org,SERVICE_NAME=zaplit-org,SOVEREIGN_AGENT_FORM_URL=https://agents.zaplit.com/webhooks/forms/zaplit-inc,SOVEREIGN_AGENT_FEED_URL=https://agents.zaplit.com \
+          --set-env-vars=NODE_ENV=production,NEXT_PUBLIC_SITE_URL=https://zaplit.org,SERVICE_NAME=zaplit-org,SOVEREIGN_AGENT_FORM_URL=https://zaplit.com/webhooks/forms/zaplit-inc,SOVEREIGN_AGENT_FEED_URL=https://zaplit.com \
           --memory=1Gi \
           --cpu=1 \
           --concurrency=1000 \

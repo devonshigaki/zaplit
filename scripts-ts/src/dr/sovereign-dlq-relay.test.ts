@@ -47,11 +47,11 @@ describe('sovereign-dlq-relay', () => {
   });
 
   it('validates Sovereign relay URLs fail-closed against SSRF hosts', () => {
-    expect(isAllowedSovereignFormUrl('https://agents.zaplit.com/webhooks/forms/zaplit-inc')).toBe(true);
+    expect(isAllowedSovereignFormUrl('https://zaplit.com/webhooks/forms/zaplit-inc')).toBe(true);
     expect(isAllowedSovereignFormUrl('http://sovereign-agent.sovereign-system.svc.cluster.local:8080/webhooks/forms/zaplit-inc')).toBe(true);
     expect(isAllowedSovereignFormUrl('http://169.254.169.254/latest/meta-data')).toBe(false);
     expect(isAllowedSovereignFormUrl('https://metadata.google.internal/computeMetadata')).toBe(false);
-    expect(isAllowedSovereignFormUrl('https://user:pass@agents.zaplit.com/hook')).toBe(false);
+    expect(isAllowedSovereignFormUrl('https://user:pass@zaplit.com/hook')).toBe(false);
     expect(isAllowedSovereignFormUrl('https://evil.example/hook')).toBe(false);
   });
 
@@ -68,7 +68,7 @@ describe('sovereign-dlq-relay', () => {
   });
 
   it('signs timestamped HMAC payload, enforces redirect:error, and bounds error snippet reads', async () => {
-    process.env.SOVEREIGN_AGENT_FORM_URL = 'https://agents.zaplit.com/webhooks/forms/zaplit-inc';
+    process.env.SOVEREIGN_AGENT_FORM_URL = 'https://zaplit.com/webhooks/forms/zaplit-inc';
     process.env.FORMS_WEBHOOK_SECRET = 'dlq-secret-key';
 
     const fetchMock = vi.fn().mockResolvedValue(
