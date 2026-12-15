@@ -141,6 +141,14 @@ export async function submitFormDirect(
       : typeof data.id === "string"
       ? data.id
       : undefined;
+    if (typeof window !== "undefined") {
+      const ph = (window as Window & {
+        posthog?: { capture?: (event: string, properties?: Record<string, unknown>) => void };
+      }).posthog;
+      const conversionEvent =
+        payload.formType === "newsletter" ? "Newsletter Signup" : "Contact Form Submitted";
+      ph?.capture?.(conversionEvent, { form_type: payload.formType });
+    }
     return { success: true, id: resolvedId };
   } catch (err) {
     return { 

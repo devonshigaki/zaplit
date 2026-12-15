@@ -3,6 +3,7 @@
 import { Component, ErrorInfo, ReactNode } from "react"
 import { AlertCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { capturePostHogException } from "@/components/posthog-tracker"
 import { createComponentLogger } from "@/lib/logger"
 
 const logger = createComponentLogger("error-boundary")
@@ -47,18 +48,12 @@ export class ErrorBoundary extends Component<Props, State> {
       userAgent: typeof window !== 'undefined' ? window.navigator.userAgent : 'unknown',
     }, "Uncaught error in error boundary");
     
-    // Send to error tracking service if available
-    if (typeof window !== 'undefined' && window.Sentry) {
-      window.Sentry.captureException(error, { 
-        extra: { 
-          componentStack: errorInfo.componentStack 
-        },
-        tags: { 
-          component: 'ErrorBoundary',
-          location: window.location.pathname 
-        }
-      });
-    }
+    // Send to PostHog first-party Error Tracking ($exception)
+    capturePostHogException(error, {
+      component: 'ErrorBoundary',
+      component_stack: errorInfo.componentStack ?? '',
+      location: typeof window !== 'undefined' ? window.location.pathname : 'unknown',
+    });
   }
 
   private handleReset = () => {

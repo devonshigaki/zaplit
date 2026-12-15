@@ -55,6 +55,12 @@ export default function ContactPage() {
         throw new Error(errorData.error || "Failed to submit form")
       }
 
+      if (typeof window !== "undefined") {
+        const ph = (window as Window & {
+          posthog?: { capture?: (event: string, properties?: Record<string, unknown>) => void }
+        }).posthog
+        ph?.capture?.("Contact Form Submitted", { form_type: "contact", source: "zaplit-org" })
+      }
       setSubmitted(true)
     } catch (err) {
       // Error handled by form submission hook

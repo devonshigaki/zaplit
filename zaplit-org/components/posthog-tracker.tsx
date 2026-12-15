@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 type PostHogQueueFn = {
   init: (token: string, config?: Record<string, unknown>, name?: string) => void
   capture?: (event: string, properties?: Record<string, unknown>) => void
+  captureException?: (error: unknown, properties?: Record<string, unknown>) => void
   __SV?: number
   _i?: unknown[]
   people?: unknown[]
@@ -18,6 +19,24 @@ type PostHogWindow = Window & {
 }
 
 const ENV_POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY || ''
+
+export function capturePostHogEvent(
+  event: string,
+  properties?: Record<string, unknown>
+): void {
+  if (typeof window === 'undefined') return
+  const ph = (window as PostHogWindow).posthog
+  ph?.capture?.(event, properties)
+}
+
+export function capturePostHogException(
+  error: unknown,
+  properties?: Record<string, unknown>
+): void {
+  if (typeof window === 'undefined') return
+  const ph = (window as PostHogWindow).posthog
+  ph?.captureException?.(error, properties)
+}
 
 export function PostHogTracker() {
   useEffect(() => {
@@ -44,6 +63,7 @@ export function PostHogTracker() {
         target.people = target.people || []
         for (const m of [
           'capture',
+          'captureException',
           'identify',
           'alias',
           'set_config',
@@ -66,6 +86,7 @@ export function PostHogTracker() {
       person_profiles: 'identified_only',
       capture_pageview: true,
       capture_pageleave: true,
+      capture_exceptions: true,
       autocapture: true,
       disable_session_recording: true,
     })
