@@ -16,6 +16,8 @@ describe('/api/submit-form route', () => {
   const prevUrl = process.env.SOVEREIGN_AGENT_FORM_URL
   const prevSecret = process.env.FORMS_WEBHOOK_SECRET
   const prevSalt = process.env.IP_HASH_SALT
+  const prevAllowedHosts = process.env.SOVEREIGN_AGENT_ALLOWED_HOSTS
+  const prevNodeEnv = process.env.NODE_ENV
 
   beforeEach(() => {
     global.fetch = mockFetch
@@ -29,6 +31,7 @@ describe('/api/submit-form route', () => {
     process.env.SOVEREIGN_AGENT_FORM_URL = 'https://zaplit.com/webhooks/forms/zaplit-inc'
     process.env.FORMS_WEBHOOK_SECRET = 'test-forms-secret-0123456789abcdef'
     process.env.IP_HASH_SALT = 'test-ip-hash-salt-0123456789abcdef'
+    delete process.env.SOVEREIGN_AGENT_ALLOWED_HOSTS
   })
 
   afterEach(() => {
@@ -36,14 +39,17 @@ describe('/api/submit-form route', () => {
     process.env.SOVEREIGN_AGENT_FORM_URL = prevUrl
     process.env.FORMS_WEBHOOK_SECRET = prevSecret
     process.env.IP_HASH_SALT = prevSalt
+    process.env.SOVEREIGN_AGENT_ALLOWED_HOSTS = prevAllowedHosts
+    ;(process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv
   })
 
-  function makeReq(body: unknown, rawText?: string): NextRequest {
+  function makeReq(body: unknown, rawText?: string, extraHeaders?: Record<string, string>): NextRequest {
     return new NextRequest('https://zaplit.com/api/submit-form', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         'x-forwarded-for': '198.51.100.42',
+        ...extraHeaders,
       },
       body: rawText ?? JSON.stringify(body),
     })
@@ -127,5 +133,94 @@ describe('/api/submit-form route', () => {
       .update(`${hdrs['x-sovereign-form-timestamp']}:${init.body}`)
       .digest('hex')
     expect(hdrs['x-sovereign-form-signature']).toBe(expectedSig)
+  })
+
+  it('rejects SSRF relay URLs with credentials, private IPs, IPv6 ULA, or .internal hosts', async () => {
+    const blockedUrls = [
+      'https://user:pass@zaplit.com/hook',
+      'https://10.0.0.1/hook',
+      'https://172.16.0.1/hook',
+      'https://192.168.1.1/hook',
+      'https://100.64.0.1/hook',
+      'https://127.0.0.1/hook',
+      'https://[::1]/hook',
+      'https://[fc00::1]/hook',
+      'https://[fe80::1]/hook',
+      'https://metadata.google.internal/computeMetadata/v1/',
+      'https://service.internal/hook',
+    ]
+
+    for (const url of blockedUrls) {
+      process.env.SOVEREIGN_AGENT_FORM_URL = url
+      const resp = await POST(
+        makeReq({ formType: 'newsletter', data: { email: 'ada@zaplit-test.invalid' } })
+      )
+      expect(resp.status).toBe(502)
+    }
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it('rejects http://localhost in production but allows cluster-local http:// and custom allowlist', async () => {
+    ;(process.env as Record<string, string | undefined>).NODE_ENV = 'production'
+    process.env.SOVEREIGN_AGENT_FORM_URL = 'http://localhost:3000/hook'
+    const blockedResp = await POST(
+      makeReq({ formType: 'newsletter', data: { email: 'ada@zaplit-test.invalid' } })
+    )
+    expect(blockedResp.status).toBe(502)
+    expect(mockFetch).not.toHaveBeenCalled()
+
+    mockFetch.mockResolvedValueOnce(new Response('ok', { status: 200 }))
+    process.env.SOVEREIGN_AGENT_FORM_URL = 'http://sovereign-agent.sovereign-system.svc.cluster.local/forms'
+    const clusterResp = await POST(
+      makeReq({ formType: 'newsletter', data: { email: 'ada@zaplit-test.invalid' } })
+    )
+    expect(clusterResp.status).toBe(200)
+
+    mockFetch.mockResolvedValueOnce(new Response('ok', { status: 200 }))
+    process.env.SOVEREIGN_AGENT_ALLOWED_HOSTS = 'hooks.partner.example'
+    process.env.SOVEREIGN_AGENT_FORM_URL = 'https://hooks.partner.example/forms'
+    const allowlistResp = await POST(
+      makeReq({ formType: 'newsletter', data: { email: 'ada@zaplit-test.invalid' } })
+    )
+    expect(allowlistResp.status).toBe(200)
+  })
+
+  it('strips trusted proxy hops from x-forwarded-for but stops at untrusted IPs', async () => {
+    mockFetch.mockResolvedValue(new Response('ok', { status: 200 }))
+    const basePayload = { formType: 'newsletter', data: { email: 'ada@zaplit-test.invalid' } }
+
+    await POST(makeReq(basePayload, undefined, { 'x-forwarded-for': '203.0.113.9' }))
+    const directHash = mockCheckRateLimit.mock.calls[0][0]
+
+    await POST(
+      makeReq(basePayload, undefined, {
+        'x-forwarded-for': '203.0.113.9, 10.0.0.5, 172.16.1.2, 192.168.0.1, 100.64.0.1, ::ffff:127.0.0.1, fc00::1',
+      })
+    )
+    const viaTrustedProxiesHash = mockCheckRateLimit.mock.calls[1][0]
+    expect(viaTrustedProxiesHash).toBe(directHash)
+
+    await POST(
+      makeReq(basePayload, undefined, {
+        'x-forwarded-for': '203.0.113.9, 172.15.0.1, 10.0.0.5',
+      })
+    )
+    const viaUntrustedHash = mockCheckRateLimit.mock.calls[2][0]
+    expect(viaUntrustedHash).not.toBe(directHash)
+  })
+
+  it('validates JSON structure, formType, and schema fields with 400 responses', async () => {
+    const invalidJsonResp = await POST(makeReq(null, '{bad json'))
+    expect(invalidJsonResp.status).toBe(400)
+
+    const arrayResp = await POST(makeReq(null, '[]'))
+    expect(arrayResp.status).toBe(400)
+
+    const badTypeResp = await POST(makeReq({ formType: 'unknown', data: {} }))
+    expect(badTypeResp.status).toBe(400)
+
+    const badDataResp = await POST(makeReq({ formType: 'newsletter', data: { email: 'not-an-email' } }))
+    expect(badDataResp.status).toBe(400)
+    expect(mockFetch).not.toHaveBeenCalled()
   })
 })
