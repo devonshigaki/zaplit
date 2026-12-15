@@ -148,4 +148,34 @@ describe('submitFormDirect', () => {
     expect(result.success).toBe(true)
     expect(result.id).toBe('news-123')
   })
+
+  it('should gracefully handle non-JSON gateway error bodies (502/503/429)', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      json: async () => {
+        throw new SyntaxError("Unexpected token '<'")
+      },
+    })
+
+    const result = await submitFormDirect(validPayload)
+
+    expect(result.success).toBe(false)
+    expect(result.error).toBe('Failed to submit form (502)')
+  })
+
+  it('should fail closed on 200 response with non-JSON body', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError('Unexpected end of JSON input')
+      },
+    })
+
+    const result = await submitFormDirect(validPayload)
+
+    expect(result.success).toBe(false)
+    expect(result.error).toBe('Invalid server response')
+  })
 })

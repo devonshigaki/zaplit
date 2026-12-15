@@ -3,29 +3,18 @@
 
 terraform {
   required_version = ">= 1.5.0"
-  
+
   required_providers {
     google = {
       source  = "hashicorp/google"
       version = "~> 5.0"
     }
   }
-  
+
   backend "gcs" {
     bucket = "zaplit-terraform-state"
     prefix = "cloudrun"
   }
-}
-
-variable "project_id" {
-  description = "GCP Project ID"
-  type        = string
-}
-
-variable "region" {
-  description = "GCP Region"
-  type        = string
-  default     = "us-central1"
 }
 
 # Service account for Cloud Run
@@ -35,11 +24,13 @@ resource "google_service_account" "cloud_run" {
   description  = "Service account for Zaplit Cloud Run services"
 }
 
-# IAM permissions for Secret Manager
-resource "google_project_iam_member" "cloud_run_secret_accessor" {
-  project = var.project_id
-  role    = "roles/secretmanager.secretAccessor"
-  member  = "serviceAccount:${google_service_account.cloud_run.email}"
+# Least-privilege per-secret IAM permissions for Secret Manager
+resource "google_secret_manager_secret_iam_member" "cloud_run_secret_accessor" {
+  for_each  = toset(var.cloud_run_secret_ids)
+  project   = var.project_id
+  secret_id = each.value
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.cloud_run.email}"
 }
 
 # IAM permissions for Cloud Logging
@@ -87,8 +78,8 @@ resource "google_cloud_run_service" "zaplit_com" {
 
   template {
     spec {
-      container_concurrency = 100
-      timeout_seconds       = 300
+      container_concurrency = var.zaplit_com_config.concurrency
+      timeout_seconds       = var.zaplit_com_config.timeout_seconds
       service_account_name  = google_service_account.cloud_run.email
 
       containers {
@@ -96,8 +87,8 @@ resource "google_cloud_run_service" "zaplit_com" {
 
         resources {
           limits = {
-            cpu    = "1000m"
-            memory = "512Mi"
+            cpu    = var.zaplit_com_config.cpu
+            memory = var.zaplit_com_config.memory
           }
           cpu_idle = true
         }
@@ -118,6 +109,16 @@ resource "google_cloud_run_service" "zaplit_com" {
         }
 
         env {
+          name  = "SERVICE_NAME"
+          value = "zaplit-com"
+        }
+
+        env {
+          name  = "NEXT_PUBLIC_SITE_URL"
+          value = "https://zaplit.com"
+        }
+
+        env {
           name  = "SOVEREIGN_AGENT_FORM_URL"
           value = "https://zaplit.com/webhooks/forms/zaplit-inc"
         }
@@ -132,6 +133,16 @@ resource "google_cloud_run_service" "zaplit_com" {
           value_from {
             secret_key_ref {
               name = "forms-webhook-secret"
+              key  = "latest"
+            }
+          }
+        }
+
+        env {
+          name = "IP_HASH_SALT"
+          value_from {
+            secret_key_ref {
+              name = "ip-hash-salt"
               key  = "latest"
             }
           }
@@ -166,8 +177,8 @@ resource "google_cloud_run_service" "zaplit_com" {
 
     metadata {
       annotations = {
-        "autoscaling.knative.dev/minScale"         = "0"
-        "autoscaling.knative.dev/maxScale"         = "20"
+        "autoscaling.knative.dev/minScale"         = tostring(var.zaplit_com_config.min_instances)
+        "autoscaling.knative.dev/maxScale"         = tostring(var.zaplit_com_config.max_instances)
         "run.googleapis.com/cpu-throttling"        = "true"
         "run.googleapis.com/execution-environment" = "gen2"
       }
@@ -179,7 +190,20 @@ resource "google_cloud_run_service" "zaplit_com" {
     latest_revision = true
   }
 
-  depends_on = [google_service_account.cloud_run]
+  lifecycle {
+    ignore_changes = [
+      template[0].spec[0].containers[0].image,
+      template[0].metadata[0].name,
+      template[0].metadata[0].annotations["client.knative.dev/user-image"],
+      template[0].metadata[0].annotations["run.googleapis.com/client-name"],
+      template[0].metadata[0].annotations["run.googleapis.com/client-version"],
+    ]
+  }
+
+  depends_on = [
+    google_service_account.cloud_run,
+    google_secret_manager_secret_iam_member.cloud_run_secret_accessor,
+  ]
 }
 
 # zaplit-org service (organization site)
@@ -189,8 +213,8 @@ resource "google_cloud_run_service" "zaplit_org" {
 
   template {
     spec {
-      container_concurrency = 100
-      timeout_seconds       = 300
+      container_concurrency = var.zaplit_org_config.concurrency
+      timeout_seconds       = var.zaplit_org_config.timeout_seconds
       service_account_name  = google_service_account.cloud_run.email
 
       containers {
@@ -198,8 +222,8 @@ resource "google_cloud_run_service" "zaplit_org" {
 
         resources {
           limits = {
-            cpu    = "1000m"
-            memory = "256Mi"
+            cpu    = var.zaplit_org_config.cpu
+            memory = var.zaplit_org_config.memory
           }
           cpu_idle = true
         }
@@ -217,6 +241,16 @@ resource "google_cloud_run_service" "zaplit_org" {
         env {
           name  = "NEXT_PUBLIC_APP_VERSION"
           value = "1.0.0"
+        }
+
+        env {
+          name  = "SERVICE_NAME"
+          value = "zaplit-org"
+        }
+
+        env {
+          name  = "NEXT_PUBLIC_SITE_URL"
+          value = "https://zaplit.org"
         }
 
         env {
@@ -239,6 +273,16 @@ resource "google_cloud_run_service" "zaplit_org" {
           }
         }
 
+        env {
+          name = "IP_HASH_SALT"
+          value_from {
+            secret_key_ref {
+              name = "ip-hash-salt"
+              key  = "latest"
+            }
+          }
+        }
+
         ports {
           container_port = 8080
         }
@@ -253,13 +297,23 @@ resource "google_cloud_run_service" "zaplit_org" {
           failure_threshold     = 3
           timeout_seconds       = 3
         }
+
+        liveness_probe {
+          http_get {
+            path = "/api/health"
+            port = 8080
+          }
+          period_seconds    = 10
+          failure_threshold = 3
+          timeout_seconds   = 3
+        }
       }
     }
 
     metadata {
       annotations = {
-        "autoscaling.knative.dev/minScale"         = "0"
-        "autoscaling.knative.dev/maxScale"         = "10"
+        "autoscaling.knative.dev/minScale"         = tostring(var.zaplit_org_config.min_instances)
+        "autoscaling.knative.dev/maxScale"         = tostring(var.zaplit_org_config.max_instances)
         "run.googleapis.com/cpu-throttling"        = "true"
         "run.googleapis.com/execution-environment" = "gen2"
       }
@@ -271,7 +325,20 @@ resource "google_cloud_run_service" "zaplit_org" {
     latest_revision = true
   }
 
-  depends_on = [google_service_account.cloud_run]
+  lifecycle {
+    ignore_changes = [
+      template[0].spec[0].containers[0].image,
+      template[0].metadata[0].name,
+      template[0].metadata[0].annotations["client.knative.dev/user-image"],
+      template[0].metadata[0].annotations["run.googleapis.com/client-name"],
+      template[0].metadata[0].annotations["run.googleapis.com/client-version"],
+    ]
+  }
+
+  depends_on = [
+    google_service_account.cloud_run,
+    google_secret_manager_secret_iam_member.cloud_run_secret_accessor,
+  ]
 }
 
 # Allow unauthenticated access
@@ -336,8 +403,8 @@ resource "google_monitoring_alert_policy" "cloud_run_latency" {
       threshold_value = 2000
 
       aggregations {
-        alignment_period     = "300s"
-        per_series_aligner   = "ALIGN_PERCENTILE_99"
+        alignment_period   = "300s"
+        per_series_aligner = "ALIGN_PERCENTILE_99"
       }
     }
   }

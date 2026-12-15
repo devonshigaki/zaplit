@@ -2,6 +2,21 @@
 
 import { useEffect } from 'react'
 
+type PostHogQueueFn = {
+  init: (token: string, config?: Record<string, unknown>, name?: string) => void
+  capture?: (event: string, properties?: Record<string, unknown>) => void
+  __SV?: number
+  _i?: unknown[]
+  people?: unknown[]
+  [key: string]: unknown
+} & unknown[]
+
+type PostHogWindow = Window & {
+  posthog?: PostHogQueueFn
+  __zpPosthogInit?: boolean
+  __zpPosthogSdkLoaded?: boolean
+}
+
 const ENV_POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY || ''
 
 export function PostHogTracker() {
@@ -15,15 +30,17 @@ export function PostHogTracker() {
     const apiKey = (metaKey || ENV_POSTHOG_KEY).trim()
     if (!apiKey) return
 
-    const w = window as any
+    const w = window as PostHogWindow
     if (w.__zpPosthogInit) return
     w.__zpPosthogInit = true
 
-    const ph = (w.posthog = w.posthog || [])
+    const ph: PostHogQueueFn =
+      w.posthog ?? Object.assign([], { init: () => {} } as unknown as PostHogQueueFn)
+    w.posthog = ph
     if (!ph.__SV) {
       ph._i = ph._i || []
       ph.init = function (token: string, config?: Record<string, unknown>, name?: string) {
-        const target = name ? (ph[name] = []) : ph
+        const target = name ? ((ph[name] = [] as unknown as PostHogQueueFn)) : ph
         target.people = target.people || []
         for (const m of [
           'capture',
@@ -37,7 +54,7 @@ export function PostHogTracker() {
         ]) {
           target[m] = (...args: unknown[]) => target.push([m, ...args])
         }
-        ph._i.push([token, config, name || 'posthog'])
+        ph._i?.push([token, config, name || 'posthog'])
       }
       ph.__SV = 1.2
     }

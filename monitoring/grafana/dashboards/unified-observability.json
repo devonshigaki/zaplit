@@ -13,7 +13,7 @@
       {
         "datasource": "Loki",
         "enable": true,
-        "expr": "{service=\"n8n\", level=\"error\"} | json",
+        "expr": "{service=\"sovereign-agent\", level=\"error\"} | json",
         "iconColor": "red",
         "name": "Error Events",
         "tagKeys": "workflow_name,level",
@@ -21,7 +21,7 @@
       }
     ]
   },
-  "description": "Unified observability dashboard combining Prometheus metrics with Loki logs for n8n, Twenty CRM, and infrastructure monitoring",
+  "description": "Unified observability dashboard combining Prometheus metrics with Loki logs for sovereign-agent, Twenty CRM, and infrastructure monitoring",
   "editable": true,
   "gnetId": null,
   "graphTooltip": 1,
@@ -32,7 +32,7 @@
       "icon": "external link",
       "includeVars": true,
       "keepTime": true,
-      "tags": ["n8n", "monitoring"],
+      "tags": ["sovereign-agent", "monitoring"],
       "targetBlank": true,
       "title": "Related Dashboards",
       "type": "dashboards"
@@ -116,11 +116,11 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "up{job=\"n8n\"}",
+          "expr": "up{job=\"sovereign-agent\"}",
           "refId": "A"
         }
       ],
-      "title": "n8n Status",
+      "title": "Sovereign Agent Status",
       "type": "stat"
     },
     {
@@ -172,7 +172,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "sum(rate(n8n_execution_failed_total[5m])) / sum(rate(n8n_execution_total[5m]))",
+          "expr": "sum(rate(sovereign_agent_execution_failed_total[5m])) / sum(rate(sovereign_agent_execution_total[5m]))",
           "refId": "A"
         }
       ],
@@ -228,7 +228,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "sum(rate({service=\"n8n\", level=\"error\"}[5m])) / sum(rate({service=\"n8n\"}[5m]))",
+          "expr": "sum(rate({service=\"sovereign-agent\", level=\"error\"}[5m])) / sum(rate({service=\"sovereign-agent\"}[5m]))",
           "refId": "A"
         }
       ],
@@ -284,7 +284,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, rate(n8n_execution_duration_seconds_bucket[5m])) * 1000",
+          "expr": "histogram_quantile(0.95, rate(sovereign_agent_execution_duration_seconds_bucket[5m])) * 1000",
           "refId": "A"
         }
       ],
@@ -409,12 +409,12 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "rate(n8n_execution_success_total[5m])",
+          "expr": "rate(sovereign_agent_execution_success_total[5m])",
           "legendFormat": "Success",
           "refId": "A"
         },
         {
-          "expr": "rate(n8n_execution_failed_total[5m])",
+          "expr": "rate(sovereign_agent_execution_failed_total[5m])",
           "legendFormat": "Failed",
           "refId": "B"
         }
@@ -508,12 +508,12 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "sum(rate({service=\"n8n\"}[5m]))",
+          "expr": "sum(rate({service=\"sovereign-agent\"}[5m]))",
           "legendFormat": "Total Logs",
           "refId": "A"
         },
         {
-          "expr": "sum(rate({service=\"n8n\", level=\"error\"}[5m]))",
+          "expr": "sum(rate({service=\"sovereign-agent\", level=\"error\"}[5m]))",
           "legendFormat": "Error Logs",
           "refId": "B"
         }
@@ -590,7 +590,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "{service=\"n8n\", level=\"error\"} | json | line_format \"{{.ts}} | {{.workflowName}} | {{.node}} | {{.msg}}\"",
+          "expr": "{service=\"sovereign-agent\", level=\"error\"} | json | line_format \"{{.ts}} | {{.workflowName}} | {{.node}} | {{.msg}}\"",
           "refId": "A"
         }
       ],
@@ -652,7 +652,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "topk(10, sum by (workflow_name) (rate({service=\"n8n\", level=\"error\"} | json workflow_name [1h])))",
+          "expr": "topk(10, sum by (workflow_name) (rate({service=\"sovereign-agent\", level=\"error\"} | json workflow_name [1h])))",
           "instant": true,
           "refId": "A"
         }
@@ -709,7 +709,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "topk(10, sum by (msg) (rate({service=\"n8n\", level=\"error\"} | json msg [1h])))",
+          "expr": "topk(10, sum by (msg) (rate({service=\"sovereign-agent\", level=\"error\"} | json msg [1h])))",
           "instant": true,
           "refId": "A"
         }
@@ -790,7 +790,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "sum(rate({service=\"n8n\"} |= \"circuit breaker\" |~ \"open\" [5m]))",
+          "expr": "sum(rate({service=\"sovereign-agent\"} |= \"circuit breaker\" |~ \"open\" [5m]))",
           "refId": "A"
         }
       ],
@@ -845,7 +845,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "sum(rate({service=\"n8n\"} |= \"dlq\" or \"DLQ\" or \"dead letter\" [5m]))",
+          "expr": "sum(rate({service=\"sovereign-agent\"} |= \"dlq\" or \"DLQ\" or \"dead letter\" [5m]))",
           "refId": "A"
         }
       ],
@@ -900,7 +900,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "sum(rate({service=\"n8n\"} |= \"max retry exceeded\" or \"failed after retry\" [5m]))",
+          "expr": "sum(rate({service=\"sovereign-agent\"} |= \"max retry exceeded\" or \"failed after retry\" [5m]))",
           "refId": "A"
         }
       ],
@@ -955,7 +955,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "sum(rate({service=\"n8n\"} |= \"rate limit\" or \"429\" or \"throttle\" [5m]))",
+          "expr": "sum(rate({service=\"sovereign-agent\"} |= \"rate limit\" or \"429\" or \"throttle\" [5m]))",
           "refId": "A"
         }
       ],
@@ -979,7 +979,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "{service=\"n8n\"} |= \"circuit breaker\" or \"DLQ\" or \"dead letter\" or \"max retry\" | json | line_format \"{{.ts}} | {{.workflowName}} | {{.msg}}\"",
+          "expr": "{service=\"sovereign-agent\"} |= \"circuit breaker\" or \"DLQ\" or \"dead letter\" or \"max retry\" | json | line_format \"{{.ts}} | {{.workflowName}} | {{.msg}}\"",
           "refId": "A"
         }
       ],
@@ -1369,7 +1369,7 @@
   "refresh": "30s",
   "schemaVersion": 25,
   "style": "dark",
-  "tags": ["n8n", "twenty-crm", "unified", "observability", "logs", "metrics"],
+  "tags": ["sovereign-agent", "twenty-crm", "unified", "observability", "logs", "metrics"],
   "templating": {
     "list": [
       {

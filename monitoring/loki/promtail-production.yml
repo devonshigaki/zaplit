@@ -45,15 +45,15 @@ clients:
 
 scrape_configs:
   # ============================================
-  # n8n Container Logs
+  # Sovereign Agent Container Logs
   # ============================================
-  - job_name: n8n-containers
+  - job_name: sovereign-agent-containers
     static_configs:
       - targets:
           - localhost
         labels:
-          job: n8n
-          service: n8n
+          job: sovereign-agent
+          service: sovereign-agent
           __path__: /var/lib/docker/containers/*/*-json.log
     
     pipeline_stages:
@@ -76,9 +76,9 @@ scrape_configs:
           expressions:
             container_name: name
       
-      # Relabel: only process n8n containers
+      # Relabel: only process sovereign-agent containers
       - match:
-          selector: '{container_name=~".*n8n.*|.*workflow.*"}'
+          selector: '{container_name=~".*sovereign-agent.*|.*zaplit.*"}'
           action: keep
       
       # Parse n8n log format (if structured JSON)

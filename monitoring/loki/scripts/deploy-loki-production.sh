@@ -409,8 +409,8 @@ verify_grafana() {
     log_info "Grafana Cloud URL: https://${GRAFANA_CLOUD_LOKI_HOST}/explore"
     log_info ""
     log_info "Sample LogQL queries to try:"
-    log_info '  {service="n8n"}'
-    log_info '  {service="n8n", level="error"}'
+    log_info '  {service="sovereign-agent"}'
+    log_info '  {service="sovereign-agent", level="error"}'
     log_info '  {service="nginx", status=~"5.."}'
 }
 

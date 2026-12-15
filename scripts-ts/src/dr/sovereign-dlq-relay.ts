@@ -5,7 +5,8 @@ const MAX_ERROR_BODY_BYTES = 4096;
 const BLOCKED_RELAY_PREFIXES = [
   '10.', '192.168.', '169.254.', '0.', '192.0.0.', '192.0.2.', '198.51.100.', '203.0.113.',
   '::', '::ffff:', '[::', '64:ff9b:', '[64:ff9b:', '[fc', '[fd', '[fe8', '[fe9', '[fea',
-  '[feb', '[fec', '[fed', '[fee', '[fef', '[ff',
+  '[feb', '[fec', '[fed', '[fee', '[fef', '[ff', '[100:', '[2001:0:', '[2001::',
+  '[2001:db8:', '[2002:', '[3fff:', '[5f00:',
 ] as const;
 
 export function isAllowedSovereignFormUrl(rawUrl: string | undefined): boolean {

@@ -156,13 +156,13 @@ clients:
       environment: production
 
 scrape_configs:
-  - job_name: n8n-containers
+  - job_name: sovereign-agent-containers
     static_configs:
       - targets:
           - localhost
         labels:
-          job: n8n
-          service: n8n
+          job: sovereign-agent
+          service: sovereign-agent
           __path__: /var/lib/docker/containers/*/*-json.log
     pipeline_stages:
       - json:

@@ -48,6 +48,20 @@ export interface UseFormSubmissionReturn {
  * };
  * ```
  */
+async function safeParseJsonObject(
+  response: Response
+): Promise<Record<string, unknown> | null> {
+  try {
+    const parsed: unknown = await response.json();
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function useFormSubmission(): UseFormSubmissionReturn {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,42 +73,11 @@ export function useFormSubmission(): UseFormSubmissionReturn {
     setError(null);
 
     try {
-      // Add metadata
-      const enrichedPayload: FormSubmissionPayload = {
-        ...payload,
-        metadata: {
-          ...payload.metadata,
-          url: payload.metadata.url || (typeof window !== "undefined" ? window.location.href : ""),
-          userAgent: typeof window !== "undefined" ? navigator.userAgent : undefined,
-        },
-      };
-
-      const response = await fetch("/api/submit-form", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(enrichedPayload),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        const errorMessage = data.error || "Failed to submit form. Please try again.";
-        setError(errorMessage);
-        return { success: false, error: errorMessage };
+      const result = await submitFormDirect(payload);
+      if (!result.success && result.error) {
+        setError(result.error);
       }
-
-      const resolvedId = typeof data?.data?.id === "string"
-        ? data.data.id
-        : typeof data?.id === "string"
-        ? data.id
-        : undefined;
-      return { success: true, id: resolvedId };
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : "An unexpected error occurred";
-      setError(errorMessage);
-      return { success: false, error: errorMessage };
+      return result;
     } finally {
       setIsSubmitting(false);
     }
@@ -139,15 +122,23 @@ export async function submitFormDirect(
       body: JSON.stringify(enrichedPayload),
     });
 
-    const data = await response.json();
+    const data = await safeParseJsonObject(response);
 
     if (!response.ok) {
-      return { success: false, error: data.error || "Failed to submit form" };
+      const errorMessage =
+        (typeof data?.error === "string" && data.error) ||
+        `Failed to submit form (${response.status})`;
+      return { success: false, error: errorMessage };
     }
 
-    const resolvedId = typeof data?.data?.id === "string"
-      ? data.data.id
-      : typeof data?.id === "string"
+    if (!data) {
+      return { success: false, error: "Invalid server response" };
+    }
+
+    const nested = data.data as Record<string, unknown> | undefined;
+    const resolvedId = typeof nested?.id === "string"
+      ? nested.id
+      : typeof data.id === "string"
       ? data.id
       : undefined;
     return { success: true, id: resolvedId };

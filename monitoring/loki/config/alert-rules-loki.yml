@@ -2,41 +2,41 @@
 # Import these into Grafana Cloud Alerting
 
 groups:
-  - name: n8n-log-alerts
+  - name: sovereign-agent-log-alerts
     interval: 1m
     rules:
       # ============================================
       # High Error Rate Alert
       # ============================================
-      - alert: N8nHighErrorRate
+      - alert: SovereignAgentHighErrorRate
         expr: |
-          sum(rate({service="n8n", level="error"}[5m])) 
+          sum(rate({service="sovereign-agent", level="error"}[5m])) 
           / 
-          sum(rate({service="n8n"}[5m])) > 0.05
+          sum(rate({service="sovereign-agent"}[5m])) > 0.05
         for: 2m
         labels:
           severity: critical
-          service: n8n
+          service: sovereign-agent
           team: platform
         annotations:
-          summary: "n8n error rate is high"
+          summary: "sovereign-agent error rate is high"
           description: "Error rate is {{ $value | humanizePercentage }} for the last 5 minutes"
-          runbook_url: "https://wiki.internal/runbooks/n8n-high-error-rate"
-          dashboard_url: "https://grafana.zaplit.com/d/n8n-logs"
+          runbook_url: "https://app.zaplit.com/"
+          dashboard_url: "https://grafana.zaplit.com/d/unified-observability"
       
       # ============================================
       # Webhook Failures
       # ============================================
-      - alert: N8nWebhookFailures
+      - alert: SovereignAgentWebhookFailures
         expr: |
-          sum(rate({service="n8n"} 
+          sum(rate({service="sovereign-agent"} 
             |= "webhook" 
             |~ "failed|error|timeout" [5m]
           )) > 0.1
         for: 1m
         labels:
           severity: critical
-          service: n8n
+          service: sovereign-agent
           component: webhook
         annotations:
           summary: "Webhook processing failures detected"
@@ -47,14 +47,14 @@ groups:
       # ============================================
       - alert: CRMIntegrationFailures
         expr: |
-          sum(rate({service="n8n"} 
+          sum(rate({service="sovereign-agent"} 
             | json 
             | msg=~"CRM.*(failed|error|timeout)" [5m]
           )) > 0.05
         for: 2m
         labels:
           severity: warning
-          service: n8n
+          service: sovereign-agent
           integration: twenty-crm
         annotations:
           summary: "CRM integration experiencing issues"
@@ -66,14 +66,14 @@ groups:
       - alert: UnusualLogVolume
         expr: |
           (
-            sum(rate({service="n8n"}[5m])) 
+            sum(rate({service="sovereign-agent"}[5m])) 
             > 
-            2 * avg_over_time(sum(rate({service="n8n"}[5m]))[1h:5m])
+            2 * avg_over_time(sum(rate({service="sovereign-agent"}[5m]))[1h:5m])
           )
         for: 5m
         labels:
           severity: warning
-          service: n8n
+          service: sovereign-agent
           type: anomaly
         annotations:
           summary: "Unusual log volume detected"
@@ -84,13 +84,13 @@ groups:
       # ============================================
       - alert: DatabaseConnectionErrors
         expr: |
-          sum(rate({service="n8n"} 
+          sum(rate({service="sovereign-agent"} 
             |~ "ECONNREFUSED|connection.*refused|database.*unavailable" [5m]
           )) > 0
         for: 1m
         labels:
           severity: critical
-          service: n8n
+          service: sovereign-agent
           component: database
         annotations:
           summary: "Database connection issues"
@@ -101,7 +101,7 @@ groups:
       # ============================================
       - alert: ConsultationFormFailures
         expr: |
-          sum(rate({service="n8n"} 
+          sum(rate({service="sovereign-agent"} 
             | json 
             | workflow_name="consultation-form" 
             | level="error" [5m]
@@ -109,7 +109,7 @@ groups:
         for: 2m
         labels:
           severity: critical
-          service: n8n
+          service: sovereign-agent
           workflow: consultation-form
         annotations:
           summary: "Consultation form workflow failing"
@@ -118,15 +118,15 @@ groups:
       # ============================================
       # Execution Timeout Alert
       # ============================================
-      - alert: N8nExecutionTimeouts
+      - alert: SovereignAgentExecutionTimeouts
         expr: |
-          sum(rate({service="n8n"} 
+          sum(rate({service="sovereign-agent"} 
             |~ "timeout|timed out" [5m]
           )) > 0.05
         for: 2m
         labels:
           severity: warning
-          service: n8n
+          service: sovereign-agent
         annotations:
           summary: "Execution timeouts increasing"
           description: "{{ $value }} timeouts per second"
@@ -134,19 +134,19 @@ groups:
       # ============================================
       # Memory Pressure Alert
       # ============================================
-      - alert: N8nMemoryErrors
+      - alert: SovereignAgentMemoryErrors
         expr: |
-          sum(rate({service="n8n"} 
+          sum(rate({service="sovereign-agent"} 
             |~ "out of memory|memory limit|heap exhausted" [5m]
           )) > 0
         for: 1m
         labels:
           severity: critical
-          service: n8n
+          service: sovereign-agent
           component: memory
         annotations:
-          summary: "n8n memory issues detected"
-          description: "Memory errors in n8n logs"
+          summary: "sovereign-agent memory issues detected"
+          description: "Memory errors in sovereign-agent logs"
 
   - name: nginx-log-alerts
     interval: 1m

@@ -36,14 +36,13 @@ import { cn, VALIDATION, UI } from '@zaplit/utils'
 Shared React hooks.
 
 ```typescript
-import { useIsMobile, useToast, toast, useFormSubmission } from '@zaplit/hooks'
+import { useIsMobile, useToast, toast } from '@zaplit/hooks'
 ```
 
 **Exports:**
 - `useIsMobile` - Mobile viewport detection
 - `useToast` - Toast notification hook
 - `toast` - Programmatic toast function
-- `useFormSubmission` - Form submission hook
 
 ### @zaplit/api
 API utilities for Next.js applications.

@@ -1,26 +1,26 @@
 groups:
-  - name: n8n-critical
+  - name: sovereign-agent-critical
     interval: 15s
     rules:
-      - alert: N8nDown
-        expr: up{job="n8n"} == 0
+      - alert: SovereignAgentDown
+        expr: up{job="sovereign-agent"} == 0
         for: 1m
         labels:
           severity: p0
-          service: n8n
+          service: sovereign-agent
         annotations:
-          summary: "n8n is down"
-          description: "n8n instance has been down for more than 1 minute"
-          runbook_url: "https://wiki.internal/runbooks/n8n-down"
-      
+          summary: "sovereign-agent is down"
+          description: "sovereign-agent instance has been down for more than 1 minute"
+          runbook_url: "https://app.zaplit.com/"
+
       - alert: HighErrorRate
-        expr: rate(n8n_execution_failed_total[5m]) > 0.1
+        expr: rate(sovereign_agent_http_errors_total[5m]) > 0.1
         for: 2m
         labels:
           severity: p0
-          service: n8n
+          service: sovereign-agent
         annotations:
-          summary: "High error rate detected in n8n executions"
+          summary: "High error rate detected in sovereign-agent intake"
           description: "Error rate is above 10% for more than 2 minutes"
       
       - alert: DiskSpaceLow
@@ -53,18 +53,18 @@ groups:
           summary: "High CPU usage"
           description: "CPU usage is above 80% for more than 5 minutes"
 
-  - name: n8n-warnings
+  - name: sovereign-agent-warnings
     interval: 30s
     rules:
-      - alert: N8nHighExecutionQueue
-        expr: n8n_execution_queue_size > 100
+      - alert: SovereignAgentOutboxBacklog
+        expr: sovereign_agent_outbox_pending > 100
         for: 5m
         labels:
           severity: p2
-          service: n8n
+          service: sovereign-agent
         annotations:
-          summary: "n8n execution queue is building up"
-          description: "Execution queue size is {{ $value }} for more than 5 minutes"
+          summary: "sovereign-agent outbox queue is building up"
+          description: "Outbox queue size is {{ $value }} for more than 5 minutes"
       
       - alert: PrometheusTargetMissing
         expr: up == 0

@@ -28,14 +28,32 @@ env:
   GCP_REGION: us-central1
 
 jobs:
-  # Verify CI passed before deploying
+  # Verify CI checks before deploying
   verify-ci:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Check CI status
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run pre-deploy verification
         run: |
-          echo "Checking CI status for commit ${{ github.sha }}..."
-          echo "CI verification complete"
+          pnpm typecheck:org
+          pnpm lint:org
+          pnpm test:org
 
   # Build and deploy
   deploy:
@@ -112,10 +130,13 @@ jobs:
           IMAGE_NAME=${{ steps.docker-build.outputs.image_name }}
           IMAGE_TAG=${{ steps.docker-build.outputs.image_tag }}
           
+          # Deploy to Cloud Run (candidate tag tested before traffic shift)
+          CANARY_TAG="${{ github.event.inputs.environment || 'prod' }}"
           gcloud run deploy ${{ env.APP_NAME }} \
             --image $IMAGE_NAME:$IMAGE_TAG \
             --region ${{ env.GCP_REGION }} \
             --platform managed \
+            --service-account "zaplit-cloudrun@${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
             --allow-unauthenticated \
             --max-instances 5 \
             --min-instances 0 \
@@ -123,19 +144,55 @@ jobs:
             --cpu 1 \
             --concurrency 80 \
             --timeout 300 \
-            --update-env-vars "NODE_ENV=production,NEXT_TELEMETRY_DISABLED=1,SOVEREIGN_AGENT_FORM_URL=https://zaplit.com/webhooks/forms/zaplit-inc,SOVEREIGN_AGENT_FEED_URL=https://zaplit.com"
+            --update-secrets "FORMS_WEBHOOK_SECRET=forms-webhook-secret:latest,IP_HASH_SALT=ip-hash-salt:latest" \
+            --update-env-vars "NODE_ENV=production,NEXT_TELEMETRY_DISABLED=1,SERVICE_NAME=zaplit-org,NEXT_PUBLIC_SITE_URL=https://zaplit.org,SOVEREIGN_AGENT_FORM_URL=https://zaplit.com/webhooks/forms/zaplit-inc,SOVEREIGN_AGENT_FEED_URL=https://zaplit.com" \
+            --tag "$CANARY_TAG" \
+            --no-traffic
 
+          CANARY_URL=$(gcloud run services describe ${{ env.APP_NAME }} \
+            --region ${{ env.GCP_REGION }} \
+            --format 'json' | node -e 'const fs=require("fs");const s=JSON.parse(fs.readFileSync(0,"utf8"));const t=(s.status&&s.status.traffic||[]).find(x=>x.tag===process.argv[1]);process.stdout.write((t&&t.url)||((s.status&&s.status.url)||""));' "$CANARY_TAG")
           URL=$(gcloud run services describe ${{ env.APP_NAME }} \
             --region ${{ env.GCP_REGION }} \
             --format 'value(status.url)')
           
           echo "url=$URL" >> $GITHUB_OUTPUT
+          echo "canary_url=$CANARY_URL" >> $GITHUB_OUTPUT
+          echo "Deployed candidate: $CANARY_URL (service: $URL)"
 
       - name: Run smoke tests
         run: |
-          echo "Running smoke tests..."
-          curl -f ${{ steps.deploy.outputs.url }} || exit 1
+          TARGET="${{ steps.deploy.outputs.canary_url || steps.deploy.outputs.url }}"
+          echo "Running smoke tests against $TARGET/api/health..."
+          curl -sf "$TARGET/api/health" || exit 1
           echo "Smoke tests passed!"
+
+      - name: Migrate traffic
+        if: github.event.inputs.environment != 'staging'
+        run: |
+          LATEST_REVISION=$(gcloud run revisions list \
+            --service ${{ env.APP_NAME }} \
+            --region ${{ env.GCP_REGION }} \
+            --format 'value(metadata.name)' | head -1)
+          gcloud run services update-traffic ${{ env.APP_NAME }} \
+            --region ${{ env.GCP_REGION }} \
+            --to-revisions $LATEST_REVISION=100 \
+            --quiet
+
+      - name: Rollback on failure
+        if: failure()
+        run: |
+          PREVIOUS_REVISION=$(gcloud run revisions list \
+            --service ${{ env.APP_NAME }} \
+            --region ${{ env.GCP_REGION }} \
+            --format 'value(metadata.name)' | sed -n '2p')
+          if [ -n "$PREVIOUS_REVISION" ]; then
+            echo "Rolling back to $PREVIOUS_REVISION"
+            gcloud run services update-traffic ${{ env.APP_NAME }} \
+              --region ${{ env.GCP_REGION }} \
+              --to-revisions $PREVIOUS_REVISION=100 \
+              --quiet
+          fi
 
       - name: Notify deployment status
         if: always()

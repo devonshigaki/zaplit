@@ -27,6 +27,12 @@ variable "environment" {
   }
 }
 
+variable "cloud_run_secret_ids" {
+  description = "Secret Manager secret IDs granted least-privilege access to Cloud Run"
+  type        = list(string)
+  default     = ["forms-webhook-secret", "ip-hash-salt"]
+}
+
 variable "alert_notification_channels" {
   description = "List of notification channel IDs for alerts"
   type        = list(string)
@@ -36,19 +42,19 @@ variable "alert_notification_channels" {
 variable "zaplit_com_config" {
   description = "Configuration for zaplit-com service"
   type = object({
-    memory           = string
-    cpu              = string
-    min_instances    = number
-    max_instances    = number
-    concurrency      = number
-    timeout_seconds  = number
+    memory          = string
+    cpu             = string
+    min_instances   = number
+    max_instances   = number
+    concurrency     = number
+    timeout_seconds = number
   })
   default = {
-    memory          = "512Mi"
+    memory          = "1Gi"
     cpu             = "1000m"
-    min_instances   = 0
-    max_instances   = 20
-    concurrency     = 100
+    min_instances   = 1
+    max_instances   = 10
+    concurrency     = 80
     timeout_seconds = 300
   }
 }
@@ -56,19 +62,19 @@ variable "zaplit_com_config" {
 variable "zaplit_org_config" {
   description = "Configuration for zaplit-org service"
   type = object({
-    memory           = string
-    cpu              = string
-    min_instances    = number
-    max_instances    = number
-    concurrency      = number
-    timeout_seconds  = number
+    memory          = string
+    cpu             = string
+    min_instances   = number
+    max_instances   = number
+    concurrency     = number
+    timeout_seconds = number
   })
   default = {
-    memory          = "256Mi"
+    memory          = "512Mi"
     cpu             = "1000m"
     min_instances   = 0
-    max_instances   = 10
-    concurrency     = 100
+    max_instances   = 5
+    concurrency     = 80
     timeout_seconds = 300
   }
 }

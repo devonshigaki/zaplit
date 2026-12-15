@@ -16,3 +16,14 @@ exclude:
   - "node_modules/**"
   - "**/.next/**"
   - "dist/**"
+workspace_layout:
+  domain_prefixes:
+    - "zaplit-com/"
+    - "zaplit-org/"
+    - "packages/"
+    - "scripts-ts/"
+    - "runbooks/"
+    - "monitoring/"
+    - "gcp-deployment/"
+    - "examples/"
+    - ".github/"

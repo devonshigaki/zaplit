@@ -6,7 +6,7 @@
  * - Input validation (Zod schemas)
  * - XSS sanitization
  * - Audit logging (GDPR compliant)
- * - Retry logic for n8n webhooks
+ * - Retry logic for sovereign-agent webhooks
  * 
  * @module api/submit-form
  */
@@ -263,7 +263,7 @@ async function withRetry<T>(fn: () => Promise<T>, operationName: string): Promis
 }
 
 /**
- * Send form data to n8n webhook
+ * Send form data to sovereign-agent webhook
  * 
  * @param formType - Type of form submitted
  * @param data - Sanitized form data
@@ -337,7 +337,7 @@ async function forwardToSovereignAgent(
  * POST handler for form submissions
  * 
  * Main entry point for form submissions with validation,
- * rate limiting, and n8n integration.
+ * rate limiting, and sovereign-agent integration.
  * 
  * @param request - Next.js request object
  * @returns JSON response with submission status

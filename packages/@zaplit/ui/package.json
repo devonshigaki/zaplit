@@ -28,9 +28,9 @@
   ],
   "scripts": {
     "build": "tsup && pnpm build:css",
-    "build:css": "npx tailwindcss -i ./src/styles/globals.css -o ./dist/styles.css --minify",
+    "build:css": "node ./scripts/build-css.mjs",
     "dev": "tsup --watch",
-    "dev:css": "tailwindcss -i ./src/styles/globals.css -o ./dist/styles.css --watch",
+    "dev:css": "node ./scripts/build-css.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "clean": "rm -rf dist"

@@ -13,7 +13,7 @@
       {
         "datasource": "Prometheus",
         "enable": true,
-        "expr": "n8n_workflow_deployment{version=\"v4\"}",
+        "expr": "sovereign_agent_workflow_deployment{version=\"v4\"}",
         "hide": false,
         "iconColor": "#5794F2",
         "name": "v4 Deployments",
@@ -106,7 +106,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(n8n_execution_duration_seconds_bucket{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.95, sum(rate(sovereign_agent_execution_duration_seconds_bucket{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) by (le)) * 1000",
           "instant": true,
           "legendFormat": "P95 Latency",
           "refId": "A"
@@ -168,7 +168,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum(rate(n8n_execution_duration_seconds_bucket{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.50, sum(rate(sovereign_agent_execution_duration_seconds_bucket{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) by (le)) * 1000",
           "instant": true,
           "legendFormat": "P50 Latency",
           "refId": "A"
@@ -230,7 +230,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "sum(rate(n8n_execution_failed_total{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) / sum(rate(n8n_execution_total{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) * 100",
+          "expr": "sum(rate(sovereign_agent_execution_failed_total{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) / sum(rate(sovereign_agent_execution_total{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) * 100",
           "instant": true,
           "legendFormat": "Error Rate",
           "refId": "A"
@@ -292,7 +292,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "sum(rate(n8n_execution_success_total{workflow_name=~\".*parallel.*|.*v4.*\"}[1m]))",
+          "expr": "sum(rate(sovereign_agent_execution_success_total{workflow_name=~\".*parallel.*|.*v4.*\"}[1m]))",
           "instant": true,
           "legendFormat": "Throughput",
           "refId": "A"
@@ -374,17 +374,17 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum(rate(n8n_execution_duration_seconds_bucket{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.50, sum(rate(sovereign_agent_execution_duration_seconds_bucket{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) by (le)) * 1000",
           "legendFormat": "P50",
           "refId": "A"
         },
         {
-          "expr": "histogram_quantile(0.95, sum(rate(n8n_execution_duration_seconds_bucket{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.95, sum(rate(sovereign_agent_execution_duration_seconds_bucket{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) by (le)) * 1000",
           "legendFormat": "P95",
           "refId": "B"
         },
         {
-          "expr": "histogram_quantile(0.99, sum(rate(n8n_execution_duration_seconds_bucket{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.99, sum(rate(sovereign_agent_execution_duration_seconds_bucket{workflow_name=~\".*parallel.*|.*v4.*\"}[5m])) by (le)) * 1000",
           "legendFormat": "P99",
           "refId": "C"
         }
@@ -506,12 +506,12 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(n8n_node_execution_duration_seconds_bucket{node_name=\"Create Person\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.95, sum(rate(sovereign_agent_step_execution_duration_seconds_bucket{node_name=\"Create Person\"}[5m])) by (le)) * 1000",
           "legendFormat": "Person Branch (P95)",
           "refId": "A"
         },
         {
-          "expr": "histogram_quantile(0.95, sum(rate(n8n_node_execution_duration_seconds_bucket{node_name=\"Create Company\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.95, sum(rate(sovereign_agent_step_execution_duration_seconds_bucket{node_name=\"Create Company\"}[5m])) by (le)) * 1000",
           "legendFormat": "Company Branch (P95)",
           "refId": "B"
         }
@@ -607,12 +607,12 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "avg(n8n_node_execution_duration_seconds{node_name=\"Create Person\"}) * 1000",
+          "expr": "avg(sovereign_agent_step_execution_duration_seconds{node_name=\"Create Person\"}) * 1000",
           "legendFormat": "Person Branch Avg",
           "refId": "A"
         },
         {
-          "expr": "avg(n8n_node_execution_duration_seconds{node_name=\"Create Company\"}) * 1000",
+          "expr": "avg(sovereign_agent_step_execution_duration_seconds{node_name=\"Create Company\"}) * 1000",
           "legendFormat": "Company Branch Avg",
           "refId": "B"
         }
@@ -727,12 +727,12 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "sum(rate(n8n_execution_success_total{workflow_name=~\".*v3.*\"}[1m]))",
+          "expr": "sum(rate(sovereign_agent_execution_success_total{workflow_name=~\".*v3.*\"}[1m]))",
           "legendFormat": "v3 Sequential",
           "refId": "A"
         },
         {
-          "expr": "sum(rate(n8n_execution_success_total{workflow_name=~\".*v4.*|.*parallel.*\"}[1m]))",
+          "expr": "sum(rate(sovereign_agent_execution_success_total{workflow_name=~\".*v4.*|.*parallel.*\"}[1m]))",
           "legendFormat": "v4 Parallel",
           "refId": "B"
         }
@@ -831,12 +831,12 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(n8n_execution_duration_seconds_bucket{workflow_name=~\".*v3.*\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.95, sum(rate(sovereign_agent_execution_duration_seconds_bucket{workflow_name=~\".*v3.*\"}[5m])) by (le)) * 1000",
           "legendFormat": "v3 P95",
           "refId": "A"
         },
         {
-          "expr": "histogram_quantile(0.95, sum(rate(n8n_execution_duration_seconds_bucket{workflow_name=~\".*v4.*|.*parallel.*\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.95, sum(rate(sovereign_agent_execution_duration_seconds_bucket{workflow_name=~\".*v4.*|.*parallel.*\"}[5m])) by (le)) * 1000",
           "legendFormat": "v4 P95",
           "refId": "B"
         }
@@ -959,17 +959,17 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "sum(rate(n8n_node_execution_failed_total{node_name=\"Create Person\"}[5m])) / sum(rate(n8n_node_execution_total{node_name=\"Create Person\"}[5m])) * 100",
+          "expr": "sum(rate(sovereign_agent_step_execution_failed_total{node_name=\"Create Person\"}[5m])) / sum(rate(sovereign_agent_step_execution_total{node_name=\"Create Person\"}[5m])) * 100",
           "legendFormat": "Person Branch Errors",
           "refId": "A"
         },
         {
-          "expr": "sum(rate(n8n_node_execution_failed_total{node_name=\"Create Company\"}[5m])) / sum(rate(n8n_node_execution_total{node_name=\"Create Company\"}[5m])) * 100",
+          "expr": "sum(rate(sovereign_agent_step_execution_failed_total{node_name=\"Create Company\"}[5m])) / sum(rate(sovereign_agent_step_execution_total{node_name=\"Create Company\"}[5m])) * 100",
           "legendFormat": "Company Branch Errors",
           "refId": "B"
         },
         {
-          "expr": "sum(rate(n8n_execution_failed_total{workflow_name=~\".*v4.*|.*parallel.*\"}[5m])) / sum(rate(n8n_execution_total{workflow_name=~\".*v4.*|.*parallel.*\"}[5m])) * 100",
+          "expr": "sum(rate(sovereign_agent_execution_failed_total{workflow_name=~\".*v4.*|.*parallel.*\"}[5m])) / sum(rate(sovereign_agent_execution_total{workflow_name=~\".*v4.*|.*parallel.*\"}[5m])) * 100",
           "legendFormat": "Total Workflow Errors",
           "refId": "C"
         }
@@ -1074,7 +1074,7 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "sum(rate(n8n_workflow_partial_failure_total{workflow_name=~\".*v4.*|.*parallel.*\"}[5m]))",
+          "expr": "sum(rate(sovereign_agent_workflow_partial_failure_total{workflow_name=~\".*v4.*|.*parallel.*\"}[5m]))",
           "legendFormat": "Partial Failures / min",
           "refId": "A"
         }
@@ -1188,12 +1188,12 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "sum(rate(n8n_http_connection_reuse_total[5m]))",
+          "expr": "sum(rate(sovereign_agent_http_connection_reuse_total[5m]))",
           "legendFormat": "Reused Connections",
           "refId": "A"
         },
         {
-          "expr": "sum(rate(n8n_http_connection_new_total[5m]))",
+          "expr": "sum(rate(sovereign_agent_http_connection_new_total[5m]))",
           "legendFormat": "New Connections",
           "refId": "B"
         }
@@ -1291,7 +1291,7 @@
       "pluginVersion": "7.0.0",
       "targets": [
         {
-          "expr": "sum(rate(n8n_http_connection_reuse_total[5m])) / (sum(rate(n8n_http_connection_reuse_total[5m])) + sum(rate(n8n_http_connection_new_total[5m]))) * 100",
+          "expr": "sum(rate(sovereign_agent_http_connection_reuse_total[5m])) / (sum(rate(sovereign_agent_http_connection_reuse_total[5m])) + sum(rate(sovereign_agent_http_connection_new_total[5m]))) * 100",
           "instant": true,
           "legendFormat": "Reuse Rate",
           "refId": "A"
@@ -1372,27 +1372,27 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(n8n_node_execution_duration_seconds_bucket{node_name=\"Create Person\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.95, sum(rate(sovereign_agent_step_execution_duration_seconds_bucket{node_name=\"Create Person\"}[5m])) by (le)) * 1000",
           "legendFormat": "Create Person (P95)",
           "refId": "A"
         },
         {
-          "expr": "histogram_quantile(0.95, sum(rate(n8n_node_execution_duration_seconds_bucket{node_name=\"Create Company\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.95, sum(rate(sovereign_agent_step_execution_duration_seconds_bucket{node_name=\"Create Company\"}[5m])) by (le)) * 1000",
           "legendFormat": "Create Company (P95)",
           "refId": "B"
         },
         {
-          "expr": "histogram_quantile(0.95, sum(rate(n8n_node_execution_duration_seconds_bucket{node_name=\"Link Person to Company\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.95, sum(rate(sovereign_agent_step_execution_duration_seconds_bucket{node_name=\"Link Person to Company\"}[5m])) by (le)) * 1000",
           "legendFormat": "Link Person→Company (P95)",
           "refId": "C"
         },
         {
-          "expr": "histogram_quantile(0.95, sum(rate(n8n_node_execution_duration_seconds_bucket{node_name=\"Create Note\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.95, sum(rate(sovereign_agent_step_execution_duration_seconds_bucket{node_name=\"Create Note\"}[5m])) by (le)) * 1000",
           "legendFormat": "Create Note (P95)",
           "refId": "D"
         },
         {
-          "expr": "histogram_quantile(0.95, sum(rate(n8n_node_execution_duration_seconds_bucket{node_name=\"Merge Records\"}[5m])) by (le)) * 1000",
+          "expr": "histogram_quantile(0.95, sum(rate(sovereign_agent_step_execution_duration_seconds_bucket{node_name=\"Merge Records\"}[5m])) by (le)) * 1000",
           "legendFormat": "Merge Records (P95)",
           "refId": "E"
         }
@@ -1442,7 +1442,7 @@
   "refresh": "30s",
   "schemaVersion": 25,
   "style": "dark",
-  "tags": ["n8n", "performance", "parallel", "v4", "monitoring"],
+  "tags": ["sovereign-agent", "performance", "parallel", "v4", "monitoring"],
   "templating": {
     "list": [
       {

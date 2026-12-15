@@ -51,6 +51,10 @@ describe('sovereign-dlq-relay', () => {
     expect(isAllowedSovereignFormUrl('http://sovereign-agent.sovereign-system.svc.cluster.local:8080/webhooks/forms/zaplit-inc')).toBe(true);
     expect(isAllowedSovereignFormUrl('http://169.254.169.254/latest/meta-data')).toBe(false);
     expect(isAllowedSovereignFormUrl('https://metadata.google.internal/computeMetadata')).toBe(false);
+    expect(isAllowedSovereignFormUrl('https://[2002:7f00:1::]/hook')).toBe(false);
+    expect(isAllowedSovereignFormUrl('https://[5f00::1]/hook')).toBe(false);
+    expect(isAllowedSovereignFormUrl('https://[3fff::1]/hook')).toBe(false);
+    expect(isAllowedSovereignFormUrl('https://[2001:db8::1]/hook')).toBe(false);
     expect(isAllowedSovereignFormUrl('https://user:pass@zaplit.com/hook')).toBe(false);
     expect(isAllowedSovereignFormUrl('https://evil.example/hook')).toBe(false);
   });
