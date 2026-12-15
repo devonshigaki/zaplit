@@ -12,7 +12,25 @@ const isDev = process.env.NODE_ENV === 'development';
 
 const nextConfig = {
   output: 'standalone',
+  poweredByHeader: false,
+  skipTrailingSlashRedirect: true,
   transpilePackages: ['@zaplit/utils', '@zaplit/api', '@zaplit/forms'],
+  async rewrites() {
+    return [
+      {
+        source: '/_zp_t/static/:path*',
+        destination: 'https://us-assets.i.posthog.com/static/:path*',
+      },
+      {
+        source: '/_zp_t/array/:path*',
+        destination: 'https://us-assets.i.posthog.com/array/:path*',
+      },
+      {
+        source: '/_zp_t/:path*',
+        destination: 'https://us.i.posthog.com/:path*',
+      },
+    ];
+  },
   images: {
     unoptimized: false,
     formats: ['image/webp', 'image/avif'],
@@ -60,7 +78,7 @@ const nextConfig = {
           },
           {
             key: 'Content-Security-Policy',
-            value: `default-src 'self'; script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://img.logo.dev; font-src 'self'; connect-src 'self' https://*.sentry.io; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';`,
+            value: `default-src 'self'; script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://img.logo.dev; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';`,
           },
           {
             key: 'Permissions-Policy',
